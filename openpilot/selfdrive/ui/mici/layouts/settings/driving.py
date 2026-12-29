@@ -21,6 +21,10 @@ class DrivingLayoutMici(NavScroller):
                                                                "Use the steering wheel distance button on supported cars.")
     self._initial_cruise_speed = InitialCruiseSpeedButton()
     self._initial_cruise_speed.set_visible(lambda: ui_state.CP is not None and ui_state.has_longitudinal_control and not ui_state.CP.pcmCruise)
+    self._speed_lock_toggle = BigParamControl("speed lock (experimental)", "GasHoldSetSpeed",
+                                              description="Hold the gas for 3 seconds and let go to keep that speed, or the set speed if it's higher.\n" +
+                                                          "Overrides the driving model's gentle slowing when no car is ahead.\n" +
+                                                          "Only from 40 to 112 km/h (25 to 70 mph). The brake or a cruise button ends it.")
     ldw_toggle = BigParamControl("lane departure warnings", "IsLdwEnabled",
                                  description="Warn when you drift across a detected lane line.\n" +
                                              "Only above 31 mph (50 km/h), with no turn signal.")
@@ -33,6 +37,7 @@ class DrivingLayoutMici(NavScroller):
     self._scroller.add_widgets([
       self._personality_toggle,
       self._initial_cruise_speed,
+      self._speed_lock_toggle,
       always_on_dm_toggle,
       ldw_toggle,
       enable_openpilot,
@@ -40,6 +45,7 @@ class DrivingLayoutMici(NavScroller):
 
     # Toggle lists
     self._refresh_toggles = (
+      ("GasHoldSetSpeed", self._speed_lock_toggle),
       ("IsLdwEnabled", ldw_toggle),
       ("AlwaysOnDM", always_on_dm_toggle),
       ("OpenpilotEnabledToggle", enable_openpilot),
@@ -73,6 +79,7 @@ class DrivingLayoutMici(NavScroller):
 
     if ui_state.CP is not None:
       self._personality_toggle.set_visible(ui_state.has_longitudinal_control)
+      self._speed_lock_toggle.set_visible(ui_state.has_longitudinal_control)
 
     # Refresh toggles from params to mirror external changes
     for key, item in self._refresh_toggles:

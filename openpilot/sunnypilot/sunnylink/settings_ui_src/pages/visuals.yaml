@@ -107,6 +107,13 @@ sections:
     description: 'A chime and on-screen alert will play when you are stopped, and the vehicle in front of you start moving.
       On-screen visual alert is only available on comma 3X. Note: This chime is only designed as a notification. It is the
       driver''s responsibility to observe their environment and make decisions accordingly.'
+  - key: StandstillBrakeAlert
+    widget: toggle
+    title: Standstill Brake Alert
+    description: A chime and an on-screen alert ask you to press the brake 1.5 seconds after sunnypilot stopped the car.
+      For cars whose cruise control can't hold at a standstill. This is only a notification, it doesn't hold the car.
+    enablement:
+    - $ref: '#/macros/longitudinal'
   - key: RainbowMode
     widget: toggle
     title: Tesla Rainbow Mode

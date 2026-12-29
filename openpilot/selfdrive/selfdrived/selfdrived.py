@@ -31,6 +31,7 @@ from openpilot.sunnypilot import get_sanitize_int_param
 from openpilot.sunnypilot.selfdrive.car.car_specific import CarSpecificEventsSP
 from openpilot.sunnypilot.selfdrive.car.intelligent_cruise_button_management.controller import IntelligentCruiseButtonManagement
 from openpilot.sunnypilot.selfdrive.selfdrived.button_state_tracker import ButtonStateTracker
+from openpilot.sunnypilot.selfdrive.selfdrived.standstill_brake_alert import StandstillBrakeAlert
 from openpilot.sunnypilot.selfdrive.selfdrived.events import EventsSP
 
 REPLAY = "REPLAY" in os.environ
@@ -189,6 +190,9 @@ class SelfdriveD:
 
     self.button_state_tracker = ButtonStateTracker()
 
+    self.standstill_brake_alert = StandstillBrakeAlert()
+    self.standstill_brake_alert_enabled = self.params.get_bool("StandstillBrakeAlert")
+
   def update_events(self, CS):
     """Compute onroadEvents from carState"""
 
@@ -290,6 +294,10 @@ class SelfdriveD:
 
       car_events_sp = self.car_events_sp.update(CS, self.events).to_msg()
       self.events_sp.add_from_msg(car_events_sp)
+
+      engaged = self.enabled and self.CP.openpilotLongitudinalControl
+      if self.standstill_brake_alert.update(CS, engaged) and self.standstill_brake_alert_enabled:
+        self.events_sp.add(custom.OnroadEventSP.EventName.standstillPressBrake)
 
       if self.CP.notCar:
         # wait for everything to init first
@@ -684,6 +692,7 @@ class SelfdriveD:
       if personality != self._personality_param:
         self.personality = self._personality_param = personality
 
+      self.standstill_brake_alert_enabled = self.params.get_bool("StandstillBrakeAlert")
       self.mads.read_params()
       time.sleep(0.1)
 

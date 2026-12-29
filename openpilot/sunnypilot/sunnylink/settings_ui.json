@@ -615,6 +615,19 @@
               ]
             },
             {
+              "key": "GasHoldSetSpeed",
+              "widget": "toggle",
+              "title": "Speed Lock (Experimental)",
+              "description": "Hold the gas for 3 seconds and let go to keep that speed, or the set speed if it's higher. Overrides the driving model's gentle slowing when no car is ahead. Only from 40 to 112 km/h (25 to 70 mph). The brake or a cruise button ends it.",
+              "enablement": [
+                {
+                  "type": "capability",
+                  "field": "has_longitudinal_control",
+                  "equals": true
+                }
+              ]
+            },
+            {
               "key": "IntelligentCruiseButtonManagement",
               "widget": "toggle",
               "title": "Intelligent Cruise Button Management (ICBM) (Alpha)",
@@ -903,6 +916,43 @@
                       "key": "SpeedLimitOffsetType",
                       "op": ">",
                       "value": 0
+                    }
+                  ]
+                },
+                {
+                  "key": "SpeedLimitAssistMaxSpeedEnabled",
+                  "widget": "toggle",
+                  "title": "Limit Assist Maximum Speed",
+                  "description": "Speed Limit Assist never raises the set speed above the maximum speed below, even if the speed limit is higher or there is none. You can still set a higher speed yourself.",
+                  "visibility": [
+                    {
+                      "type": "param",
+                      "key": "SpeedLimitMode",
+                      "equals": 3
+                    }
+                  ]
+                },
+                {
+                  "key": "SpeedLimitAssistMaxSpeed",
+                  "widget": "option",
+                  "title": "Assist Maximum Speed",
+                  "min": 50,
+                  "max": 145,
+                  "step": 5,
+                  "unit": {
+                    "metric": "km/h",
+                    "imperial": "mph"
+                  },
+                  "visibility": [
+                    {
+                      "type": "param",
+                      "key": "SpeedLimitMode",
+                      "equals": 3
+                    },
+                    {
+                      "type": "param",
+                      "key": "SpeedLimitAssistMaxSpeedEnabled",
+                      "equals": true
                     }
                   ]
                 }
@@ -1524,6 +1574,19 @@
               "widget": "toggle",
               "title": "Lead Departure Alert (Beta)",
               "description": "A chime and on-screen alert will play when you are stopped, and the vehicle in front of you start moving. On-screen visual alert is only available on comma 3X. Note: This chime is only designed as a notification. It is the driver's responsibility to observe their environment and make decisions accordingly."
+            },
+            {
+              "key": "StandstillBrakeAlert",
+              "widget": "toggle",
+              "title": "Standstill Brake Alert",
+              "description": "A chime and an on-screen alert ask you to press the brake 1.5 seconds after sunnypilot stopped the car. For cars whose cruise control can't hold at a standstill. This is only a notification, it doesn't hold the car.",
+              "enablement": [
+                {
+                  "type": "capability",
+                  "field": "has_longitudinal_control",
+                  "equals": true
+                }
+              ]
             },
             {
               "key": "RainbowMode",

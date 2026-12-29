@@ -200,7 +200,8 @@ class SpeedLimitRenderer(Widget, SpeedLimitAlertRenderer):
   def _draw_sign_main(self, rect, alpha=1.0):
     speed_limit_warning_enabled = ui_state.speed_limit_mode is not None and ui_state.speed_limit_mode >= SpeedLimitMode.warning
     has_limit = self.speed_limit_valid or self.speed_limit_last_valid
-    is_overspeed = has_limit and round(self.speed_limit_final_last) < round(self.speed)
+    # Speed Limit Assist's maximum speed isn't a speed limit: compare with the actual one
+    is_overspeed = has_limit and round(max(self.speed_limit_final_last, self.speed_limit_last + self.speed_limit_offset)) < round(self.speed)
 
     limit_str = str(round(self.speed_limit_last)) if has_limit else "---"
     sub_text = ""

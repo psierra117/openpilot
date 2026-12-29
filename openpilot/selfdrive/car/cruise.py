@@ -54,6 +54,7 @@ class VCruiseHelper(VCruiseHelperSP):
         # if stock cruise is completely disabled, then we can use our own set speed logic
         self._update_v_cruise_non_pcm(CS, _enabled, is_metric)
         self.update_speed_limit_assist_v_cruise_non_pcm()
+        self.update_speed_lock(CS, _enabled, is_metric)
         self.v_cruise_cluster_kph = self.v_cruise_kph
       else:
         self.v_cruise_kph = CS.cruiseState.speed * CV.MS_TO_KPH
@@ -65,6 +66,7 @@ class VCruiseHelper(VCruiseHelperSP):
           self.v_cruise_kph = -1
           self.v_cruise_cluster_kph = -1
     else:
+      self.update_speed_lock(CS, False, is_metric)
       self.v_cruise_kph = V_CRUISE_UNSET
       self.v_cruise_cluster_kph = V_CRUISE_UNSET
 

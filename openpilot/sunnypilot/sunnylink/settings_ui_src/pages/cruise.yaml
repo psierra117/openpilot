@@ -30,6 +30,14 @@ sections:
       label: Relaxed
     enablement:
     - $ref: '#/macros/longitudinal'
+  - key: GasHoldSetSpeed
+    widget: toggle
+    title: Speed Lock (Experimental)
+    description: Hold the gas for 3 seconds and let go to keep that speed, or the set speed if it's higher. Overrides the
+      driving model's gentle slowing when no car is ahead. Only from 40 to 112 km/h (25 to 70 mph). The brake or a cruise
+      button ends it.
+    enablement:
+    - $ref: '#/macros/longitudinal'
   - key: IntelligentCruiseButtonManagement
     widget: toggle
     title: Intelligent Cruise Button Management (ICBM) (Alpha)
@@ -197,6 +205,31 @@ sections:
         key: SpeedLimitOffsetType
         op: '>'
         value: 0
+    - key: SpeedLimitAssistMaxSpeedEnabled
+      widget: toggle
+      title: Limit Assist Maximum Speed
+      description: Speed Limit Assist never raises the set speed above the maximum speed below, even if the speed limit
+        is higher or there is none. You can still set a higher speed yourself.
+      visibility:
+      - type: param
+        key: SpeedLimitMode
+        equals: 3
+    - key: SpeedLimitAssistMaxSpeed
+      widget: option
+      title: Assist Maximum Speed
+      min: 50
+      max: 145
+      step: 5
+      unit:
+        metric: km/h
+        imperial: mph
+      visibility:
+      - type: param
+        key: SpeedLimitMode
+        equals: 3
+      - type: param
+        key: SpeedLimitAssistMaxSpeedEnabled
+        equals: true
 - id: smart_cruise
   title: Smart Cruise Control
   description: ''
