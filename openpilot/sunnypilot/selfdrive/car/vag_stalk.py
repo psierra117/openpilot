@@ -5,11 +5,13 @@ VAG cruise stalk behavior (VagStalkBehavior), for openpilot's own longitudinal c
 - RESUME: +1 small step while cruise is on. Turns cruise on with the preselected speed otherwise.
 - SET: -1 small step while cruise is on, or takes the current speed if the car is much slower than the set speed.
   Turns cruise on with the current speed otherwise.
+- DISTANCE +/-: one driving personality further back (towards Relaxed) or closer (towards Aggressive), stops at the ends.
 
 Which buttons turn cruise on is up to the car port and the panda, and isn't changed here.
 """
 import math
 
+from openpilot.cereal import log
 from opendbc.car.structs import car
 from openpilot.common.constants import CV
 
@@ -22,11 +24,20 @@ DEFAULT_SMALL, DEFAULT_LARGE = 1, 10
 MIN_KPH = 30.  # like the original ACC
 
 LARGE_STEP = {ButtonType.accelCruise: +1, ButtonType.decelCruise: -1}
+DISTANCE_STEP = {ButtonType.altButton2: +1, ButtonType.gapAdjustCruise: -1}
 SMALL_STEP = {ButtonType.resumeCruise: +1, ButtonType.setCruise: -1}
 
 
 def vag_stalk_enabled(CP, params) -> bool:
   return bool(CP.brand == "volkswagen" and CP.openpilotLongitudinalControl and not CP.pcmCruise and params.get_bool(PARAM))
+
+
+def step_personality(CS, personality: int) -> int | None:
+  """The new driving personality if a distance button was released, also when it's already the last one"""
+  steps = [DISTANCE_STEP[b.type.raw] for b in CS.buttonEvents if not b.pressed and b.type.raw in DISTANCE_STEP]
+  if not steps:
+    return None
+  return min(max(personality + sum(steps), log.LongitudinalPersonality.aggressive), log.LongitudinalPersonality.relaxed)
 
 
 def step_speed(v_kph: float, sign: int, increment: int, unit: float) -> float:

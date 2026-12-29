@@ -5,7 +5,7 @@ from opendbc.car.structs import car
 from openpilot.common.constants import CV
 from openpilot.common.params import Params
 from openpilot.selfdrive.car.cruise import V_CRUISE_UNSET, VCruiseHelper
-from openpilot.sunnypilot.selfdrive.car.vag_stalk import vag_stalk_enabled
+from openpilot.sunnypilot.selfdrive.car.vag_stalk import step_personality, vag_stalk_enabled
 
 ButtonEvent = car.CarState.ButtonEvent
 B = ButtonEvent.Type
@@ -175,6 +175,37 @@ def test_off_is_unchanged():
   assert c.press(PLUS) == V_CRUISE_UNSET
   c = engaged(87, vag=False)
   assert c.press(RES) == 87 and c.press(SET) == 87 and c.press(PLUS) == 88
+
+
+def test_distance_buttons():
+  AGGRESSIVE, STANDARD, RELAXED = range(3)
+  FURTHER, CLOSER = B.altButton2, B.gapAdjustCruise
+
+  def release(button, personality, pressed=False):
+    return step_personality(car.CarState(buttonEvents=[ButtonEvent(type=button, pressed=pressed)]), personality)
+
+  assert release(FURTHER, AGGRESSIVE) == STANDARD and release(FURTHER, STANDARD) == RELAXED
+  assert release(CLOSER, RELAXED) == STANDARD and release(CLOSER, STANDARD) == AGGRESSIVE
+  assert release(FURTHER, RELAXED) == RELAXED and release(CLOSER, AGGRESSIVE) == AGGRESSIVE  # no wrap around
+  assert release(FURTHER, STANDARD, pressed=True) is None and release(PLUS, STANDARD) is None
+
+
+def test_distance_buttons_as_sent_by_the_car():
+  # measured on a Skoda Octavia Mk3 RS: DISTANCE + sends 2, DISTANCE - sends 1
+  from types import SimpleNamespace
+  from opendbc.car.volkswagen.carstate import CarState
+  from opendbc.car.volkswagen.interface import CarInterface
+  from opendbc.car.volkswagen.values import CAR, CarControllerParams
+
+  CP = CarInterface.get_non_essential_params(CAR.SKODA_OCTAVIA_MK3)
+  buttons = CarControllerParams(CP).BUTTONS
+  cs = SimpleNamespace(button_states={b.event_type: False for b in buttons})
+
+  def events(gap):
+    values = dict.fromkeys([b.can_msg for b in buttons], 0) | {"GRA_Verstellung_Zeitluecke": gap}
+    return [(str(e.type), e.pressed) for e in CarState.create_button_events(cs, SimpleNamespace(vl={"GRA_ACC_01": values}), buttons)]
+
+  assert [events(v) for v in (2, 0, 1, 0)] == [[("altButton2", True)], [("altButton2", False)], [("gapAdjustCruise", True)], [("gapAdjustCruise", False)]]
 
 
 @pytest.mark.parametrize("brand,op_long,pcm", [("toyota", True, False), ("volkswagen", False, False), ("volkswagen", True, True)])

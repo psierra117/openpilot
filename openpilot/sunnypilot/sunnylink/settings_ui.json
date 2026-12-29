@@ -631,7 +631,7 @@
               "key": "VagStalkBehavior",
               "widget": "toggle",
               "title": "VAG Stalk Behavior",
-              "description": "Makes the cruise stalk work like the original ACC. +/- changes the speed in large steps, also while cruise is off to preselect a speed. RESUME turns cruise on with that speed, then adds a small step. SET turns cruise on with the current speed, then takes off a small step. Steps are 1 and 10, or your Custom ACC Speed Intervals (short press is the small step, long press the large one).",
+              "description": "Makes the cruise stalk work like the original ACC. +/- changes the speed in large steps, also while cruise is off to preselect a speed. RESUME turns cruise on with that speed, then adds a small step. SET turns cruise on with the current speed, then takes off a small step. DISTANCE + follows further back (towards Relaxed), DISTANCE - closer (towards Aggressive). Steps are 1 and 10, or your Custom ACC Speed Intervals (short press is the small step, long press the large one).",
               "visibility": [
                 {
                   "type": "capability",
