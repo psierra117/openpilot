@@ -91,6 +91,7 @@ class HudRenderer(Widget):
     self.is_cruise_available: bool = True
     self.set_speed: float = SET_SPEED_NA
     self._set_speed_changed_time: float = 0
+    self._preselected: bool = False
     self._personality = ''
     self._show_personality = False
     self.speed: float = 0.0
@@ -156,7 +157,9 @@ class HudRenderer(Widget):
 
     set_speed = car_state.vCruiseCluster
     engaged = sm['selfdriveState'].enabled
-    if (set_speed != self.set_speed and engaged) or (engaged and not self._engaged):
+    # VAG stalk behavior: also show the speed preselected while cruise is off
+    self._preselected = ui_state.vag_stalk and not engaged and 0 < set_speed < SET_SPEED_NA
+    if (set_speed != self.set_speed and (engaged or self._preselected)) or (engaged and not self._engaged):
       self._set_speed_changed_time = rl.get_time()
       self._show_personality = False
     if self._engaged and not engaged:
@@ -237,7 +240,7 @@ class HudRenderer(Widget):
   def _draw_set_speed(self, rect: rl.Rectangle) -> None:
     """Draw the MAX speed indicator box."""
     visible = 0 < rl.get_time() - self._set_speed_changed_time < SET_SPEED_PERSISTENCE and self._can_draw_top_icons
-    engaged = 1 - self._status.weight(UIStatus.DISENGAGED)
+    engaged = 1. if self._preselected else 1 - self._status.weight(UIStatus.DISENGAGED)
     alpha = self._set_speed_alpha_filter.update(visible and not self._show_personality) * engaged
     personality_alpha = self._personality_alpha_filter.update(visible and self._show_personality)
     self._set_speed_alpha = max(alpha, personality_alpha)

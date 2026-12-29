@@ -52,7 +52,10 @@ class VCruiseHelper(VCruiseHelperSP):
     if CS.cruiseState.available:
       if not self.CP.pcmCruise or (not self.CP_SP.pcmCruiseSpeed and _enabled):
         # if stock cruise is completely disabled, then we can use our own set speed logic
-        self._update_v_cruise_non_pcm(CS, _enabled, is_metric)
+        if self.vag_stalk_enabled:
+          self.update_vag_stalk(CS, _enabled, 1. if is_metric else IMPERIAL_INCREMENT)
+        else:
+          self._update_v_cruise_non_pcm(CS, _enabled, is_metric)
         self.update_speed_limit_assist_v_cruise_non_pcm()
         self.update_speed_lock(CS, _enabled, is_metric)
         self.v_cruise_cluster_kph = self.v_cruise_kph

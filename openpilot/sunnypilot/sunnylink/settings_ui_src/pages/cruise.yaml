@@ -18,8 +18,8 @@ sections:
   - key: LongitudinalPersonality
     widget: multiple_button
     title: Driving Personality
-    description: Standard is recommended. Aggressive follows closer, with firmer gas and braking. Relaxed follows at the
-      same distance as Standard, with gentler acceleration. On supported cars, you can cycle through these personalities
+    description: Standard is recommended. Aggressive follows closer, with firmer gas and braking. Relaxed follows
+      further back than Standard, with gentler acceleration. On supported cars, you can cycle through these personalities
       with your steering wheel distance button.
     options:
     - value: 0
@@ -36,6 +36,19 @@ sections:
     description: Hold the gas for 3 seconds and let go to keep that speed, or the set speed if it's higher. Overrides the
       driving model's gentle slowing when no car is ahead. Only from 40 to 112 km/h (25 to 70 mph). The brake or a cruise
       button ends it.
+    enablement:
+    - $ref: '#/macros/longitudinal'
+  - key: VagStalkBehavior
+    widget: toggle
+    title: VAG Stalk Behavior
+    description: Makes the cruise stalk work like the original ACC. +/- changes the speed in large steps, also while cruise
+      is off to preselect a speed. RESUME turns cruise on with that speed, then adds a small step. SET turns cruise on with
+      the current speed, then takes off a small step. Steps are 1 and 10, or your Custom ACC Speed Intervals (short press
+      is the small step, long press the large one).
+    visibility:
+    - type: capability
+      field: brand
+      equals: volkswagen
     enablement:
     - $ref: '#/macros/longitudinal'
   - key: IntelligentCruiseButtonManagement

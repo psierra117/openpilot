@@ -14,6 +14,7 @@ from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.car import speed_lock
 from openpilot.sunnypilot.selfdrive.car.intelligent_cruise_button_management.helpers import get_minimum_set_speed
+from openpilot.sunnypilot.selfdrive.car.vag_stalk import DEFAULT_LARGE, DEFAULT_SMALL, MIN_KPH, VagStalk, vag_stalk_enabled
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.speed_limit_assist import ACTIVE_STATES as SLA_ACTIVE_STATES
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.helpers import compare_cluster_target
 
@@ -72,7 +73,11 @@ class VCruiseHelperSP:
     self.speed_lock = speed_lock.SpeedLock(lambda: (self.speed_lock_enabled, speed_lock.HOLD_S, False),
                                            log=lambda event: cloudlog.event("speed_lock", **event))
 
+    self.vag_stalk = VagStalk()
+    self.vag_stalk_enabled = vag_stalk_enabled(CP, self.params)
+
   def read_custom_set_speed_params(self) -> None:
+    self.vag_stalk_enabled = vag_stalk_enabled(self.CP, self.params)
     self.custom_acc_enabled = self.params.get_bool("CustomAccIncrementsEnabled")
     self.short_increment = self.params.get("CustomAccShortPressIncrement", return_default=True)
     self.long_increment = self.params.get("CustomAccLongPressIncrement", return_default=True)
@@ -84,6 +89,17 @@ class VCruiseHelperSP:
     hold_kph = self.speed_lock.update(enabled, CS.vEgo, CS.gasPressed, CS.brakePressed, button, self.v_cruise_kph, is_metric)
     if hold_kph is not None:
       self.v_cruise_kph = float(np.clip(round(hold_kph, 1), self.v_cruise_min, V_CRUISE_MAX))
+
+  def update_vag_stalk(self, CS: car.CarState, enabled: bool, unit: float) -> None:
+    increments = (DEFAULT_SMALL, DEFAULT_LARGE)
+    if self.custom_acc_enabled:
+      increments = (int(np.clip(self.short_increment, 1, 10)), int(np.clip(self.long_increment, 1, 10)))
+
+    v_cruise = self.vag_stalk.update(CS, enabled, self.v_cruise_kph, self.v_cruise_kph != V_CRUISE_UNSET, increments, unit,
+                                     self.update_speed_limit_assist_pre_active_confirmed)
+    if v_cruise != self.v_cruise_kph:
+      # a speed limit can have set less than the stalk's minimum: don't jump up from there
+      self.v_cruise_kph = float(np.clip(round(v_cruise, 1), min(MIN_KPH, self.v_cruise_kph), V_CRUISE_MAX))
 
   def update_v_cruise_delta(self, long_press: bool, v_cruise_delta: float) -> tuple[bool, float]:
     if not self.custom_acc_enabled:
@@ -138,9 +154,9 @@ class VCruiseHelperSP:
 
   def update_speed_limit_assist_pre_active_confirmed(self, button_type: car.CarState.ButtonEvent.Type) -> bool:
     if self.sla_state == SpeedLimitAssistState.preActive or self.prev_sla_state == SpeedLimitAssistState.preActive:
-      if button_type == ButtonType.decelCruise and self.req_minus:
+      if button_type in (ButtonType.decelCruise, ButtonType.setCruise) and self.req_minus:
         return True
-      if button_type == ButtonType.accelCruise and self.req_plus:
+      if button_type in (ButtonType.accelCruise, ButtonType.resumeCruise) and self.req_plus:
         return True
 
     return False

@@ -1,0 +1,91 @@
+"""
+VAG cruise stalk behavior (VagStalkBehavior), for openpilot's own longitudinal control only:
+
+- SPEED +/-: large steps to the next multiple. Also while cruise is off, to preselect a speed. Hold to repeat.
+- RESUME: +1 small step while cruise is on. Turns cruise on with the preselected speed otherwise.
+- SET: -1 small step while cruise is on, or takes the current speed if the car is much slower than the set speed.
+  Turns cruise on with the current speed otherwise.
+
+Which buttons turn cruise on is up to the car port and the panda, and isn't changed here.
+"""
+import math
+
+from opendbc.car.structs import car
+from openpilot.common.constants import CV
+
+ButtonType = car.CarState.ButtonEvent.Type
+
+PARAM = "VagStalkBehavior"
+REPEAT_FRAMES = 50  # holding a button repeats its step every 0.5 s
+CAPTURE_KPH = 5.  # SET takes the current speed when the car is at least this much below the set speed
+DEFAULT_SMALL, DEFAULT_LARGE = 1, 10
+MIN_KPH = 30.  # like the original ACC
+
+LARGE_STEP = {ButtonType.accelCruise: +1, ButtonType.decelCruise: -1}
+SMALL_STEP = {ButtonType.resumeCruise: +1, ButtonType.setCruise: -1}
+
+
+def vag_stalk_enabled(CP, params) -> bool:
+  return bool(CP.brand == "volkswagen" and CP.openpilotLongitudinalControl and not CP.pcmCruise and params.get_bool(PARAM))
+
+
+def step_speed(v_kph: float, sign: int, increment: int, unit: float) -> float:
+  v = round(v_kph / unit, 1)
+  if increment in (5, 10) and v % increment != 0:
+    return (math.ceil if sign > 0 else math.floor)(v / increment) * increment * unit
+  return (v + sign * increment) * unit
+
+
+class VagStalk:
+  def __init__(self):
+    self.button = None
+    self.frames = 0
+    self.enabled_at_press = False
+
+  def _get_press(self, CS, enabled: bool):
+    """The button whose step is due now: on release, or repeatedly while it's held"""
+    due = None
+    if self.button is not None:
+      self.frames += 1
+      if self.frames % REPEAT_FRAMES == 0:
+        due = self.button
+
+    for b in CS.buttonEvents:
+      button = b.type.raw
+      if button not in LARGE_STEP and button not in SMALL_STEP:
+        continue
+      if b.pressed:
+        self.button, self.frames, self.enabled_at_press = button, 0, enabled
+        due = None
+      elif button == self.button:
+        due = button if self.frames < REPEAT_FRAMES else None
+        self.button = None
+    return due
+
+  def update(self, CS, enabled: bool, v_cruise_kph: float, initialized: bool, increments: tuple[int, int], unit: float, confirms_limit) -> float:
+    """Returns the new set speed, not clipped yet. confirms_limit(button): this press only confirms a speed limit."""
+    button = self._get_press(CS, enabled)
+    if button is None:
+      return v_cruise_kph
+
+    v_ego_kph = CS.vEgo * CV.MS_TO_KPH
+    small, large = increments
+    if button in LARGE_STEP:
+      if enabled and confirms_limit(button):
+        return v_cruise_kph
+      if not initialized:
+        v_cruise_kph = round(v_ego_kph / unit) * unit
+      v_new = step_speed(v_cruise_kph, LARGE_STEP[button], large, unit)
+    else:
+      # the press that turns cruise on doesn't change the speed, neither does one at a standstill
+      if not (enabled and self.enabled_at_press) or CS.standstill or confirms_limit(button):
+        return v_cruise_kph
+      if button == ButtonType.setCruise and v_cruise_kph - v_ego_kph >= CAPTURE_KPH:
+        v_new = round(v_ego_kph / unit) * unit
+      else:
+        v_new = step_speed(v_cruise_kph, SMALL_STEP[button], small, unit)
+
+    # going slower while on the gas: not below the current speed
+    if enabled and CS.gasPressed and button in (ButtonType.decelCruise, ButtonType.setCruise):
+      v_new = max(v_new, v_ego_kph)
+    return v_new
