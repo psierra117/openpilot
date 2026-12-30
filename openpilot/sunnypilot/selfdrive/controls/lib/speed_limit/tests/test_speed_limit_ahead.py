@@ -88,20 +88,21 @@ def test_the_map_says_nothing_before_the_sign():
   assert d.step(2) == 50
 
 
-@pytest.mark.parametrize("current,upcoming,ends,gives_up", [(100, 50, "dropped", True), (100, 50, "never", True), (100, 50, "switched", False),
-                                                            (50, 70, "dropped", False), (0, 50, "dropped", False)])
-def test_only_a_higher_limit_after_giving_up_is_marked(current, upcoming, ends, gives_up):
-  d, marked = Drive(60, current, upcoming, sign=300), 0
+@pytest.mark.parametrize("current,upcoming,ends,after", [(100, 50, "dropped", 100), (100, 50, "never", 100), (100, 50, "switched", 50),
+                                                         (0, 50, "dropped", 0), (50, 70, "dropped", 50)])
+def test_the_end_of_a_lower_limit_is_reported_once(current, upcoming, ends, after):
+  d, limits = Drive(60, current, upcoming, sign=300), []
   d.until(upcoming)
   if ends == "dropped":
     d.next = 0
   for _ in range(1200):
-    d.step()
+    limit = d.step()
     if ends == "switched" and d.to_sign < -20:
       d.current, d.next = upcoming, 0
-    marked += d.ahead.gave_up
-    assert not d.ahead.gave_up or d.limit == pytest.approx(current * KPH)
-  assert marked == gives_up
+    if d.ahead.ended:
+      assert d.ahead.ended == pytest.approx(upcoming * KPH)
+      limits.append(limit)
+  assert limits == ([after] if upcoming == 50 else [])
 
 
 def test_map_timeout():

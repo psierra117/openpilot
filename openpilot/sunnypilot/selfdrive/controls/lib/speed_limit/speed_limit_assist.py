@@ -397,6 +397,8 @@ class SpeedLimitAssist:
     self._speed_limit_final_last = speed_limit_final_last
     self._distance = distance
     self._force_confirm = force_confirm
+    if self.speed_limit_changed:
+      self._plus_hold = self._minus_hold = 0.  # pressed before the question: not an answer to it
 
     self.update_params()
     self.update_calculations(v_cruise_cluster)

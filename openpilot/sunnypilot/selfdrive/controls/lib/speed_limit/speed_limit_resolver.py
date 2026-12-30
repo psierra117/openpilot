@@ -73,6 +73,10 @@ class SpeedLimitResolver:
     self.ahead = SpeedLimitAhead()
     self._map_mono_time = 0
     self._map_age = float('inf')  # s since the map knew the position
+    # a higher limit after an announced lower one that didn't come has to be confirmed: maybe the map is wrong
+    self.confirm_raise = False
+    self._announced = 0.
+    self._raise_seen = False
 
     self.speed_limit = 0.
     self.speed_limit_last = 0.
@@ -100,10 +104,13 @@ class SpeedLimitResolver:
     """Without GPS the map goes on with the last position, maybe the one from the last drive"""
     return self._map_age <= LIMIT_MAX_MAP_DATA_AGE
 
-  @property
-  def confirm_raise(self) -> bool:
-    """Back to the higher limit only because an announced lower one didn't come: maybe the map is wrong"""
-    return self.ahead.gave_up and self.source == SpeedLimitSource.map
+  def _update_confirm_raise(self) -> None:
+    if self._raise_seen:  # Speed Limit Assist has asked
+      self._announced = 0.
+    self._announced = self.ahead.ended or self._announced
+    # the camera's limit can hide the map's for a while, or the map knows none
+    self._raise_seen = self._announced > 0. and self.source == SpeedLimitSource.map and self.speed_limit > 0.
+    self.confirm_raise = self._raise_seen and self.speed_limit > self._announced + 0.3
 
   def update_params(self):
     if self.frame % int(PARAMS_UPDATE_PERIOD / DT_MDL) == 0:
@@ -145,10 +152,10 @@ class SpeedLimitResolver:
 
   def _get_from_map_data(self, sm: messaging.SubMaster) -> None:
     self._reset_limit_sources(SpeedLimitSource.map)
-    self._map_age = 0. if sm.valid['liveMapDataSP'] and sm.alive['liveMapDataSP'] else self._map_age + DT_MDL
     if self.predictive:
       self._process_map_data_predictive(sm)
     else:
+      self._map_age = 0.  # _process_map_data has its own check
       self.ahead.reset()
       self._process_map_data(sm)
 
@@ -157,6 +164,7 @@ class SpeedLimitResolver:
     mono_time = sm.logMonoTime['liveMapDataSP']
     map_updated = mono_time != self._map_mono_time
     self._map_mono_time = mono_time
+    self._map_age = 0. if sm.valid['liveMapDataSP'] and sm.alive['liveMapDataSP'] else self._map_age + DT_MDL
     if not self.map_known:
       self.ahead.reset()
       return
@@ -247,5 +255,6 @@ class SpeedLimitResolver:
     self.speed_limit_offset = self._get_speed_limit_offset()
 
     self.update_speed_limit_states()
+    self._update_confirm_raise()
 
     self.frame += 1
