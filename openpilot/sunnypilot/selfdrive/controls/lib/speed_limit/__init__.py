@@ -14,6 +14,6 @@ PCM_LONG_REQUIRED_MAX_SET_SPEED = {
 }
 
 CONFIRM_SPEED_THRESHOLD = {
-  True: 80,   # km/h
+  True: 70,   # km/h, upstream has 80: many German country roads went from 80 to 70
   False: 50,  # mph
 }

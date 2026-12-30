@@ -131,7 +131,8 @@ def test_asks_before_the_braking_has_to_start():
   assert 2.4 < (asked.until(50) - d.until(50)) / d.v < 2.6
 
 
-@pytest.mark.parametrize("set_speed,current,upcoming,ask", [(120, 120, 100, False), (100, 100, 50, True), (130, 120, 100, True), (70, 70, 100, True)])
+@pytest.mark.parametrize("set_speed,current,upcoming,ask", [(120, 120, 100, False),
+                                                                  (100, 100, 50, True), (130, 120, 100, True), (70, 70, 100, False), (60, 60, 100, True)])
 def test_needs_confirmation(set_speed, current, upcoming, ask):
   Params().put_bool("IsMetric", True, block=True)
   resolver = SpeedLimitResolver()
