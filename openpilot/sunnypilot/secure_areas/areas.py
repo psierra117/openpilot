@@ -8,9 +8,10 @@ FAR_M = 20_000.  # nothing nearby is at least this far away, up to 65° north
 
 class Areas:
   """Polygons, and the box (south, west, north, east) in which all of them are known"""
-  def __init__(self, points: np.ndarray, starts: np.ndarray, box: np.ndarray):
+  def __init__(self, points: np.ndarray, starts: np.ndarray, box: np.ndarray, region: str = ""):
     # points: (n, 2) lat, lon of all polygons one after the other, starts: the first point of each
     self.box = box
+    self.region = region  # the countries it was downloaded for, only to show it
     end = np.append(starts[1:], len(points)).astype(int)
     following = np.arange(1, len(points) + 1)
     following[end - 1] = starts
@@ -22,7 +23,8 @@ class Areas:
   @classmethod
   def load(cls, path) -> "Areas":
     with np.load(path, allow_pickle=False) as f:
-      areas = cls(f["points"].astype(np.float64), f["starts"], f["box"].astype(np.float64))
+      areas = cls(f["points"].astype(np.float64), f["starts"], f["box"].astype(np.float64),
+                  str(f["region"]) if "region" in f else "")
     if len(areas.starts) == 0 or areas.box.shape != (4,):
       raise ValueError("no areas in the file")
     return areas

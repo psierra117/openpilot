@@ -13,6 +13,7 @@ import time
 from pathlib import Path
 
 PARAM = "PauseVideoSecureAreas"
+STATUS_PARAM = "SecureAreasStatus"  # which areas are installed, for the settings
 AREAS_FILE = Path("/data/secure_areas/areas.npz")  # made by update_areas.py
 ALLOWED_UNTIL = Path("/dev/shm/video_allowed_until")
 LAST_CLEARANCE_FILE = AREAS_FILE.with_name("last_clearance.json")

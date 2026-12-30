@@ -185,6 +185,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"LastGPSPositionFused", {PERSISTENT, STRING}},
     {"LeadDepartAlert", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"PauseVideoSecureAreas", {PERSISTENT | BACKUP, BOOL, "0"}},
+    {"SecureAreasStatus", {PERSISTENT, STRING, "No areas yet"}},
     {"ShowNextSpeedLimit", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"StandstillBrakeAlert", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"MaxTimeOffroad", {PERSISTENT | BACKUP, INT, "1800"}},

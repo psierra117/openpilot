@@ -84,6 +84,21 @@ def test_toggle_option_and_dial(pushed):
   assert Params().get("SpeedLimitAssistMaxSpeed") == 50
 
 
+def test_secure_areas_status_is_shown_without_a_tap(pushed):
+  settings = all_settings.make_settings()
+  item = next(i for p in all_settings.load_settings()["panels"] for s in p["sections"] for i in all_settings.flatten_section(s)
+              if i["key"] == "SecureAreasStatus")
+  Params().put_bool("PauseVideoSecureAreas", False, block=True)
+  settings.refresh()
+  assert not all_settings.make_tile(settings, item)._sync()._shown
+  Params().put_bool("PauseVideoSecureAreas", True, block=True)
+  Params().put("SecureAreasStatus", "Dec 30, 2026 · 7294 in DE, AT, CH", block=True)
+  settings.refresh()
+  status = all_settings.make_tile(settings, item)
+  assert isinstance(status, all_settings.InfoTile) and status._sync()._shown and status._click_callback is None
+  assert status.value == "Dec 30, 2026 · 7294 in DE, AT, CH"
+
+
 def test_confirmation(pushed):
   settings = all_settings.make_settings()
   settings.refresh()

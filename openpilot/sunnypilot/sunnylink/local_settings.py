@@ -49,7 +49,7 @@ def flatten_items(items: list[dict], visibility: list[dict], enablement: list[di
   out = []
   for item in items:
     item = {**item, "visibility": visibility + _rules(item, "visibility"), "enablement": enablement + _rules(item, "enablement")}
-    if item["widget"] in ("toggle", "option", "multiple_button") and item["key"] not in SKIPPED_KEYS:
+    if item["widget"] in ("toggle", "option", "multiple_button", "info") and item["key"] not in SKIPPED_KEYS:
       out.append(item)
     out += flatten_items(item.pop("sub_items", None) or [], item["visibility"], item["enablement"])
   return out
@@ -183,6 +183,8 @@ class LocalSettings:
     return None
 
   def label(self, item: dict) -> str:
+    if item["widget"] == "info":
+      return str(self.value(item["key"]) or "")
     if "options" in item:
       idx = self.option_index(item)
       return item["options"][idx]["label"] if idx is not None else str(self.value(item["key"]))
