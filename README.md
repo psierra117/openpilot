@@ -53,6 +53,7 @@ It doesn't stop every request to comma: the pairing status, notifications and GP
 * Until GPS works, the position where the last drive ended counts, and how far the car has driven since. If that was within about 1 km of such an area, video waits for GPS, which can take more than a minute. If the car was moved without the device, it can record there until GPS works.
 * The areas come from [OpenStreetMap](https://www.openstreetmap.org/copyright) and can be incomplete. It's a help, not a guarantee: the rules of the site apply.
 * This repository doesn't contain the areas. While the car is off and the device is online, it downloads them from OpenStreetMap for the country chosen for sunnypilot's maps: the first time, after choosing another country or updating the maps, and every 30 days. Germany, Austria and Switzerland come together, other countries with about 50 km around them. Outside, and without the areas, no video is recorded.
+* **Secure Areas** below the switch, in the sunnylink app and on the comma four, shows the date, the countries and the number of the installed areas.
 * OpenStreetMap gets the box around the country, not the position. On a metered connection only the first download is made.
 * By hand: `python openpilot/sunnypilot/secure_areas/build_areas.py areas.npz --box SOUTH WEST NORTH EAST` on a computer, then copy the file to `/data/secure_areas/areas.npz`. A box that contains the chosen country is kept for updates.
 

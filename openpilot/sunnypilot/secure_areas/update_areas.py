@@ -18,7 +18,7 @@ import numpy as np
 from openpilot.cereal import log, messaging
 from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
-from openpilot.sunnypilot.secure_areas import AREAS_FILE
+from openpilot.sunnypilot.secure_areas import AREAS_FILE, STATUS_PARAM
 from openpilot.sunnypilot.secure_areas.areas import Areas
 from openpilot.sunnypilot.secure_areas.build_areas import DEFAULT_BOX, build, tiles
 
@@ -57,11 +57,17 @@ def contains(outer, inner) -> bool:
   return bool(outer[0] <= inner[0] and outer[1] <= inner[1] and outer[2] >= inner[2] and outer[3] >= inner[3])
 
 
-def save(path: Path, points, starts, box) -> None:
+def region_name(country: str, state: str) -> str:
+  if country in TOGETHER:
+    return ", ".join(TOGETHER)
+  return f"US {state}" if country == "US" and state and state.lower() != "all" else country
+
+
+def save(path: Path, points, starts, box, region: str = "") -> None:
   path.parent.mkdir(parents=True, exist_ok=True)
   tmp = path.with_suffix(".tmp")
   with open(tmp, "wb") as f:
-    np.savez_compressed(f, points=points, starts=starts, box=np.array(box))
+    np.savez_compressed(f, points=points, starts=starts, box=np.array(box), region=np.array(region))
     f.flush()
     os.fsync(f.fileno())
   Areas.load(tmp)  # raises if it can't be used
@@ -76,6 +82,7 @@ class Updater:
     self._retry_s, self._next_try = FIRST_RETRY_S, 0.
     self._failed_for: tuple | None = None
     self._loaded: tuple[tuple | None, Areas | None] = (None, None)
+    self._shown: str | None = None
 
   def _installed(self) -> tuple[Areas | None, float]:
     try:
@@ -90,6 +97,23 @@ class Updater:
         self._loaded = key, None
     return self._loaded[1], stat.st_mtime
 
+  def _show(self, downloading: bool = False) -> None:
+    """For the settings: from when the areas are, for which countries and how many. Not which ones"""
+    areas, made = self._installed()
+    if downloading:
+      text = "Downloading..."
+    elif areas is None:
+      text = "Download failed, no areas yet" if self._failed_for is not None else "No areas yet"
+    else:
+      # files from before the region was saved
+      region = areas.region or (", ".join(TOGETHER) if np.array_equal(areas.box, DEFAULT_BOX) else "")
+      date = time.strftime("%b %d, %Y", time.localtime(made))
+      count = f"{len(areas.starts)} in {region}" if region else f"{len(areas.starts)} areas"
+      text = f"{date} · {'update failed' if self._failed_for is not None else count}"  # two lines on the comma four
+    if text != self._shown:
+      self._params.put(STATUS_PARAM, text, block=True)
+      self._shown = text
+
   def _chosen(self) -> tuple[str, str]:
     return self._params.get("OsmLocationName") or "", self._params.get("OsmStateName") or ""
 
@@ -101,6 +125,12 @@ class Updater:
 
   def step(self, now: float, clock: float, online: bool, metered: bool) -> bool:
     """clock: seconds that never jump. Returns whether there's a new file"""
+    try:
+      return self._step(now, clock, online, metered)
+    finally:  # also when the car is turned on during a download
+      self._show()
+
+  def _step(self, now: float, clock: float, online: bool, metered: bool) -> bool:
     if not online or now < VALID_TIME:
       return False
     region, updated = self._chosen(), self._maps_updated()
@@ -135,10 +165,11 @@ class Updater:
       raise ValueError("the region is too large")
 
     cloudlog.info("secure areas: downloading")
+    self._show(downloading=True)
     points, starts, _ = self._build(box)
     if old is not None and np.array_equal(old.box, box) and len(starts) < MIN_KEPT * len(old.starts):
       raise ValueError(f"only {len(starts)} areas instead of {len(old.starts)}, kept the old ones")
-    save(self._path, points, starts, box)
+    save(self._path, points, starts, box, region_name(*region))
     self._failed_for, self._retry_s = None, FIRST_RETRY_S
     cloudlog.info(f"secure areas: updated, {len(starts)} areas")
     return True

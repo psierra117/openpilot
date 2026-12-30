@@ -1819,6 +1819,18 @@
               "description": "Records no video there, from no camera. The log is still written. Without GPS the last known position counts. If it was close to such a place, video waits for GPS. The areas are downloaded while the car is off, for the country chosen for the maps. Without them, and in other countries, no video is recorded."
             },
             {
+              "key": "SecureAreasStatus",
+              "widget": "info",
+              "title": "Secure Areas",
+              "visibility": [
+                {
+                  "type": "param",
+                  "key": "PauseVideoSecureAreas",
+                  "equals": true
+                }
+              ]
+            },
+            {
               "key": "OnroadUploads",
               "widget": "toggle",
               "title": "Onroad Uploads"

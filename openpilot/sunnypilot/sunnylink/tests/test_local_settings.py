@@ -44,7 +44,7 @@ def test_all_settings_are_there():
   assert {i["key"] for i in ITEMS} <= known and ls.CONFIRM_KEYS <= known
 
 
-@pytest.mark.parametrize("item", ITEMS, ids=lambda i: i["key"])
+@pytest.mark.parametrize("item", [i for i in ITEMS if i["widget"] != "info"], ids=lambda i: i["key"])
 def test_every_value_can_be_written(item):
   settings, item = make(), free(item)
   assert settings.label(item) if item["widget"] != "toggle" else True

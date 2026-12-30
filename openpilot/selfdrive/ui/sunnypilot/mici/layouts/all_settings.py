@@ -118,6 +118,16 @@ class ValueTile(SettingTile, BigButton):
     self.set_value(self._settings.label(self._item))
 
 
+class InfoTile(SettingTile, BigButton):
+  """Only shows a value"""
+  def __init__(self, settings: LocalSettings, item: dict):
+    BigButton.__init__(self, item["title"], " ", description=item_help(item))
+    self._init_setting(settings, item)
+
+  def _show_value(self):
+    self.set_value(self._settings.label(self._item) or " ")
+
+
 class OptionTile(BigToggle):
   def __init__(self, tile: ValueTile, option: dict, page: "OptionPage"):
     super().__init__(option["label"], toggle_callback=self._on_select)
@@ -179,7 +189,7 @@ class SettingsPage(NavScroller):
 
 
 def make_tile(settings: LocalSettings, item: dict) -> BigButton:
-  return ToggleTile(settings, item) if item["widget"] == "toggle" else ValueTile(settings, item)
+  return {"toggle": ToggleTile, "info": InfoTile}.get(item["widget"], ValueTile)(settings, item)
 
 
 class ItemsPage(SettingsPage):

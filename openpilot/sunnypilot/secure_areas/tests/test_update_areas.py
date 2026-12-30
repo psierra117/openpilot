@@ -1,5 +1,6 @@
 import json
 import os
+import time
 from pathlib import Path
 
 import numpy as np
@@ -19,7 +20,7 @@ class World:
     self.path, self.count, self.fails, self.builds = path, 20, False, []
     self.now, self.clock = NOW, 1000.
     self.params = Params()
-    for key in ("OsmLocationName", "OsmStateName", "OsmDownloadedDate"):
+    for key in ("OsmLocationName", "OsmStateName", "OsmDownloadedDate", "SecureAreasStatus"):
       self.params.remove(key)
     self.restart()
 
@@ -28,6 +29,7 @@ class World:
 
   def _build(self, box):
     self.builds.append(box)
+    self.status_while_downloading = self.status
     if self.fails:
       raise OSError("no answer")
     corners = np.array([(0., 0.), (0., 0.01), (0.01, 0.01)])
@@ -40,6 +42,10 @@ class World:
     if updated:
       os.utime(self.path, (self.now, self.now))
     return updated
+
+  @property
+  def status(self):
+    return self.params.get("SecureAreasStatus", return_default=True)
 
   def choose(self, country):
     self.params.put("OsmLocationName", country, block=True)
@@ -115,6 +121,46 @@ def test_far_fewer_areas_are_refused(world, count, kept):
     world.updater._build = lambda box: (np.zeros((0, 2)), np.zeros(1), [])
   assert world.step() != kept
   assert len(Areas.load(world.path).starts) == (20 if kept else count)
+
+
+def test_status_for_the_settings(world):
+  assert world.status == "No areas yet"
+  world.choose("DE")
+  world.fails = True
+  world.step()
+  assert world.status == "Download failed, no areas yet"
+  world.fails = False
+  world.step(600.)
+  world.step()
+  date = time.strftime("%b %d, %Y", time.localtime(world.path.stat().st_mtime))
+  assert world.status_while_downloading == "Downloading..." and world.status == f"{date} · 20 in DE, AT, CH"
+  world.restart()
+  world.step(online=False)
+  assert world.status == f"{date} · 20 in DE, AT, CH"
+  world.fails = True
+  world.choose("ES")
+  world.step()
+  assert world.status == f"{date} · update failed"  # still the old ones
+  world.fails = False
+  world.step(600.)
+  world.step()
+  assert world.status.endswith(" · 20 in ES")
+
+
+def test_status_when_the_car_is_turned_on_during_a_download(world):
+  def interrupted(box):
+    raise KeyboardInterrupt
+  world.choose("DE")
+  world.updater._build = interrupted
+  with pytest.raises(KeyboardInterrupt):
+    world.step()
+  assert world.status == "No areas yet"
+
+
+def test_status_of_a_file_without_a_region(world):
+  update_areas.save(world.path, *world._build(DEFAULT_BOX)[:2], DEFAULT_BOX)
+  world.step(online=False)
+  assert world.status.endswith(" · 20 in DE, AT, CH")
 
 
 def test_a_broken_file_is_replaced(world):
