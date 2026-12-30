@@ -31,6 +31,11 @@ All of them are off by default.
 * **Relaxed** follows at 1.75 s, further back than Standard.
 * On MQB cars every distance button cycles through the driving personalities, not only one of them.
 
+### Privacy
+**comma connect** in the device settings is on by default, as in sunnypilot. When off, the device doesn't upload drives, videos or logs to comma and doesn't keep a connection to its servers. Drives are still recorded on the device, copy them over SSH. Turned on again, it also uploads the drives still on the device.
+
+It doesn't stop every request to comma: the pairing status, notifications and GPS assistance data are still fetched, and so are maps and routes if navigation is on. sunnylink has its own settings.
+
 ### comma four
 * **All settings:** the settings of the sunnylink app on the device itself, only while the car is off.
 * **Confirming a speed limit:** "confirm with" next to the arrow, together with the speed limit sign.

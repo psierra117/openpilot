@@ -10,14 +10,19 @@ from openpilot.common.hardware import HARDWARE
 from openpilot.common.version import get_build_metadata
 
 ATHENA_MGR_PID_PARAM = "AthenadPid"
+CHECK_ENABLED_S = 5
 
 
 def main():
-  manage_athenad("DongleId", ATHENA_MGR_PID_PARAM, 'athenad', 'openpilot.system.athena.athenad')
+  manage_athenad("DongleId", ATHENA_MGR_PID_PARAM, 'athenad', 'openpilot.system.athena.athenad', enabled_param="CommaConnectEnabled")
 
 
-def manage_athenad(dongle_id_param, pid_param, process_name, target):
+def manage_athenad(dongle_id_param, pid_param, process_name, target, enabled_param=None):
   params = Params()
+
+  def enabled() -> bool:
+    return enabled_param is None or params.get_bool(enabled_param)
+
   dongle_id = params.get(dongle_id_param)
   build_metadata = get_build_metadata()
 
@@ -31,10 +36,20 @@ def manage_athenad(dongle_id_param, pid_param, process_name, target):
 
   try:
     while 1:
+      if not enabled():
+        time.sleep(CHECK_ENABLED_S)
+        continue
+
       cloudlog.info(f"starting {process_name} daemon")
       proc = Process(name=process_name, target=launcher, args=(target, process_name))
       proc.start()
-      proc.join()
+      while proc.is_alive():
+        proc.join(CHECK_ENABLED_S)
+        if proc.is_alive() and not enabled():
+          cloudlog.info(f"stopping {process_name} daemon, turned off")
+          proc.kill()  # its sessions die with it
+          proc.join()
+          params.remove("LastAthenaPingTime")
       cloudlog.event(f"{process_name} exited", exitcode=proc.exitcode)
       time.sleep(5)
   except Exception:

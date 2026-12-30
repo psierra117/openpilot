@@ -111,6 +111,9 @@ def traffic_sign_recognition(started: bool, params: Params, CP: car.CarParams) -
   return get_tsr_mode(params) != TsrMode.off and tsr_models_present()
 
 def uploader_ready(started: bool, params: Params, CP: car.CarParams) -> bool:
+  if not params.get_bool("CommaConnectEnabled"):
+    return False
+
   if not params.get_bool("OnroadUploads"):
     return only_offroad(started, params, CP)
 
