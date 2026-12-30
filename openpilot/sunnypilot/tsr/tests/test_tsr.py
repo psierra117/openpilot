@@ -5,6 +5,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
+from openpilot.cereal import messaging
 from openpilot.common.params import Params
 from openpilot.sunnypilot import tsr
 from openpilot.sunnypilot.tsr import Mode, compiler, networks, tsrd
@@ -160,6 +161,11 @@ def test_reporter_logs_each_reaction_once(tmp_path):
   assert re.fullmatch(r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d \| route--3, 12 \| camera 50 \| map 60 \| set 60 \| accepted \| time_restricted, \d\dpx, 100%", lines[0])
   assert "overridden" in lines[1] and "camera 30 | map - | set - | ignored | trucks_only" in lines[2]
   assert json.loads(reporter.message(120., 60.))["signs"] == []
+
+
+def test_subscribes_only_to_what_is_sent():
+  assert not [s for s in tsrd.SUBSCRIBED if s.endswith("EncodeIdx")]
+  assert messaging.SubMaster(tsrd.SUBSCRIBED)[tsrd.VIDEO].idx.segmentNum == 0
 
 
 def test_the_log_names_the_picture_with_the_sign():

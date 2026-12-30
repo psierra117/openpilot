@@ -23,6 +23,8 @@ from openpilot.sunnypilot.tsr.vision import HEIGHT, WIDTH, Frame, read_signs
 
 HZ = 5.
 MAX_ERRORS = 3
+VIDEO = "qNarrowRoadEncodeData"  # segment and frame of the recorded video. The "EncodeIdx" services are only in the log, never sent
+SUBSCRIBED = ["carState", "liveMapDataSP", "longitudinalPlanSP", VIDEO]
 SEND_S = 15.  # a sign stays in the message this long, the receivers tell them apart by the id
 REACTION_TIMEOUT_S = 600.
 UNREADABLE_LENGTH_M = 300  # "for the next ? m" below a low limit
@@ -126,7 +128,7 @@ def recognize(params: Params, log: SignLog) -> None:
   networks = Networks()
   tracker, reporter, places = SignTracker(), Reporter(log), Places()
   pm = messaging.PubMaster([SERVICE])
-  sm = messaging.SubMaster(["carState", "liveMapDataSP", "longitudinalPlanSP", "narrowRoadEncodeIdx"])
+  sm = messaging.SubMaster(SUBSCRIBED)
   camera = VisionIpcClient("camerad", VisionStreamType.VISION_STREAM_NARROW_ROAD, True)  # only the newest picture
   route = ""
   log.message(f"TSR started, {get_mode(params).name}, networks loaded in {time.monotonic() - start:.1f} s")
@@ -146,7 +148,7 @@ def recognize(params: Params, log: SignLog) -> None:
         raise RuntimeError(f"the camera has {buf.width}x{buf.height} instead of {WIDTH}x{HEIGHT} px, only the comma four is supported")
       sm.update(0)
       route = route or params.get("CurrentRoute") or ""  # loggerd may start later
-      idx = sm["narrowRoadEncodeIdx"]
+      idx = sm[VIDEO].idx
       places.add(t, route or "-", idx.segmentNum, idx.segmentId)
 
       frame = Frame(buf.data, buf.stride, buf.uv_offset)
