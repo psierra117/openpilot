@@ -209,6 +209,29 @@ def test_model_json(tmp_path):
     networks.read_info(tmp_path)
 
 
+@pytest.mark.parametrize("crashes,message", [({"text": 1}, None), ({"detector": 1}, None), ({"text": 2}, "text.onnx: RuntimeError: QCOM")])
+def test_the_other_version_if_the_compiler_crashes(mocker, tmp_path, crashes, message):
+  tried = []
+
+  def compile_network(name, path, float16):
+    tried.append((name, float16))
+    if [n for n, _ in tried].count(name) <= crashes.get(name, 0):
+      raise RuntimeError("QCOM Compilation Error")
+    return name
+  mocker.patch.multiple(networks, setup_tinygrad=lambda: None, read_info=lambda _: {}, fingerprint=lambda _: "key", compile_network=compile_network,
+                        Networks=mocker.Mock(return_value=mocker.Mock(measure=dict)))
+  mocker.patch("openpilot.sunnypilot.modeld_v2.helpers.write_bundle", lambda path, parts: open(path, "w").close())
+  if message:
+    with pytest.raises(networks.ModelError, match=message):
+      networks.compile_networks(tmp_path, tmp_path / "out")
+    assert not (tmp_path / "out" / "fingerprint").exists()
+    return
+  networks.compile_networks(tmp_path, tmp_path / "out")
+  assert (tmp_path / "out" / "fingerprint").read_text() == "key"
+  name, = crashes
+  assert len(tried) == 5 and [f for n, f in tried if n == name] == ([False, True] if name == "text" else [True, False])
+
+
 def test_a_failed_compile_isnt_repeated(mocker, tmp_path):
   mocker.patch.multiple(compiler, models_present=lambda: True, is_compiled=lambda: False, fingerprint=lambda: "a")
   queue = SimpleNamespace(get=lambda timeout: "ModelError: wrong")

@@ -15,12 +15,13 @@ from openpilot.sunnypilot.tsr import COMPILED, MODEL_FILES, MODELS, NETWORKS
 from openpilot.sunnypilot.tsr.rules import CHARACTERS, CLASSES, SUPPLEMENTARY
 from openpilot.sunnypilot.tsr.vision import CLASSIFIER_PX, ROI_H, STRIDE, SUPPLEMENTARY_PX, TEXT_PX, WIDTH
 
-VERSION = 1  # of build() below
+VERSION = 2  # of compile_networks() below
 GPU_PRIORITY = 15  # KGSL: 0 is the highest, 15 the lowest
 DETECTOR_BYTES = ROI_H * WIDTH * 3 // 2  # NV12
 CROPS = {"classifier": CLASSIFIER_PX, "supplementary": SUPPLEMENTARY_PX, "text": TEXT_PX}
 OUTPUTS = {"detector": (1, 4, ROI_H // STRIDE, WIDTH // STRIDE), "classifier": (1, len(CLASSES)), "supplementary": (1, len(SUPPLEMENTARY)),
            "text": (1, 2 * 5 * len(CHARACTERS))}
+FLOAT32 = ("classifier", "text")  # Qualcomm's compiler crashes with their 16 bit version, the time is about the same
 MAX_DIFFERENCE = 0.05  # of the outputs as probabilities, compared to the reference
 
 
@@ -101,12 +102,28 @@ def graph(name: str, path: Path):
   return detector if name == "detector" else crop
 
 
+def compile_network(name: str, path: Path, float16: bool) -> tuple:
+  from tinygrad import Device, Tensor, TinyJit
+  from tinygrad.helpers import FLOAT16, Context
+  from openpilot.sunnypilot.modeld_v2.plain_artifact_compiler import capture_frame, record_kernel_linear, serialize_jit
+
+  with Context(FLOAT16=int(float16 and bool(FLOAT16.value))):
+    kwargs = {"x": Tensor(example_input(name), device=Device.DEFAULT).realize()}
+    run = TinyJit(graph(name, path), prune=True)
+    with record_kernel_linear() as recorded:
+      run(**kwargs)
+      shape = run(**kwargs).shape
+      check, _ = capture_frame(run, kwargs)
+    if shape != OUTPUTS[name]:
+      raise ModelError(f"{name}.onnx: output is {shape} instead of {OUTPUTS[name]}")
+    assert len(recorded) == 1, f"expected one captured kernel list, got {len(recorded)}"
+    return serialize_jit(run, recorded[0], check)
+
+
 def compile_networks(models: Path = MODELS, compiled: Path = COMPILED) -> dict[str, float]:
   """Minutes. Returns the ms each network takes with the GPU to itself. Raises if a network has the wrong format or the GPU's result is wrong"""
   setup_tinygrad()
-  from tinygrad import Device, Tensor, TinyJit
   from openpilot.sunnypilot.modeld_v2.helpers import write_bundle
-  from openpilot.sunnypilot.modeld_v2.plain_artifact_compiler import capture_frame, record_kernel_linear, serialize_jit
 
   read_info(models)
   compiled.mkdir(parents=True, exist_ok=True)
@@ -117,16 +134,16 @@ def compile_networks(models: Path = MODELS, compiled: Path = COMPILED) -> dict[s
   os.chdir(compiled)  # serialize_jit puts its temporary file here
   try:
     for name in NETWORKS:
-      kwargs = {"x": Tensor(example_input(name), device=Device.DEFAULT).realize()}
-      run = TinyJit(graph(name, models / f"{name}.onnx"), prune=True)
-      with record_kernel_linear() as recorded:
-        run(**kwargs)
-        shape = run(**kwargs).shape
-        check, _ = capture_frame(run, kwargs)
-      if shape != OUTPUTS[name]:
-        raise ModelError(f"{name}.onnx: output is {shape} instead of {OUTPUTS[name]}")
-      assert len(recorded) == 1, f"expected one captured kernel list, got {len(recorded)}"
-      parts[name] = serialize_jit(run, recorded[0], check)
+      path, float16 = models / f"{name}.onnx", name not in FLOAT32
+      try:
+        try:
+          parts[name] = compile_network(name, path, float16)
+        except RuntimeError:  # the compiler crashed, the other version can work
+          parts[name] = compile_network(name, path, not float16)
+      except ModelError:
+        raise
+      except Exception as e:
+        raise ModelError(f"{name}.onnx: {type(e).__name__}: {e}") from e
   finally:
     os.chdir(cwd)
   tmp = bundle_path(compiled).with_suffix(".tmp")
