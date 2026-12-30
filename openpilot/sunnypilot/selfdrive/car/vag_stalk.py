@@ -6,7 +6,7 @@ MQB stock ACC buttons (VagStalkBehavior), on the stalk or the steering wheel, fo
 - SET: -1 small step while cruise is on, or takes the current speed if the car is much slower than the set speed.
   Turns cruise on with the current speed otherwise.
 - DISTANCE +/-, with MqbSeparateDistanceButtons: one driving personality further back (towards Relaxed) or closer (towards
-  Aggressive), stops at the ends. Without it the distance button cycles through them, as in openpilot.
+  Aggressive), stops at the ends. Without it every distance button cycles through them, as in openpilot.
 
 Which buttons turn cruise on is up to the car port and the panda, and isn't changed here.
 """
@@ -37,6 +37,11 @@ def vag_stalk_enabled(CP, params) -> bool:
 
 def separate_distance_buttons_enabled(CP, params) -> bool:
   return vag_stalk_enabled(CP, params) and params.get_bool(DISTANCE_PARAM)
+
+
+def distance_button_released(CS) -> bool:
+  """Any distance button. Only MQB cars send altButton2, for DISTANCE +"""
+  return any(not b.pressed and b.type.raw in DISTANCE_STEP for b in CS.buttonEvents)
 
 
 def step_personality(CS, personality: int) -> int | None:

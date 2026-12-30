@@ -5,7 +5,7 @@ from opendbc.car.structs import car
 from openpilot.common.constants import CV
 from openpilot.common.params import Params
 from openpilot.selfdrive.car.cruise import V_CRUISE_UNSET, VCruiseHelper
-from openpilot.sunnypilot.selfdrive.car.vag_stalk import separate_distance_buttons_enabled, step_personality, vag_stalk_enabled
+from openpilot.sunnypilot.selfdrive.car.vag_stalk import distance_button_released, separate_distance_buttons_enabled, step_personality, vag_stalk_enabled
 
 ButtonEvent = car.CarState.ButtonEvent
 B = ButtonEvent.Type
@@ -241,3 +241,11 @@ def test_separate_distance_buttons(stock_buttons, separate, expected):
   params.put_bool("VagStalkBehavior", stock_buttons, block=True)
   params.put_bool("MqbSeparateDistanceButtons", separate, block=True)
   assert separate_distance_buttons_enabled(car.CarParams(brand="volkswagen", openpilotLongitudinalControl=True), params) == expected
+
+
+def test_every_distance_button_cycles_without_it():
+  def released(button, pressed=False):
+    return distance_button_released(car.CarState(buttonEvents=[ButtonEvent(type=button, pressed=pressed)]))
+
+  assert released(B.gapAdjustCruise) and released(B.altButton2)
+  assert not released(B.altButton2, pressed=True) and not released(PLUS) and not distance_button_released(car.CarState())

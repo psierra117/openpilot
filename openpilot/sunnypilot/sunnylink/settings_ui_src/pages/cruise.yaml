@@ -56,8 +56,8 @@ sections:
     widget: toggle
     title: Separate Distance +/- Buttons
     description: Turn this on if your car has two distance buttons, + and -, like the cruise stalk. + follows further back
-      (towards Relaxed), - closer (towards Aggressive). Leave it off if your car has a single distance button, it cycles
-      through the driving personalities.
+      (towards Relaxed), - closer (towards Aggressive). When off, any distance button cycles through the driving
+      personalities, for cars with a single button.
     visibility:
     - type: capability
       field: volkswagen_mqb
