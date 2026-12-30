@@ -20,6 +20,7 @@ from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.helpers import comp
 
 ButtonType = car.CarState.ButtonEvent.Type
 SpeedLimitAssistState = custom.LongitudinalPlanSP.SpeedLimit.AssistState
+EarlyState = custom.LongitudinalPlanSP.SpeedLimit.EarlyState
 
 CRUISE_BUTTON_TIMER = {ButtonType.decelCruise: 0, ButtonType.accelCruise: 0,
                        ButtonType.setCruise: 0, ButtonType.resumeCruise: 0,
@@ -28,6 +29,7 @@ CRUISE_BUTTON_TIMER = {ButtonType.decelCruise: 0, ButtonType.accelCruise: 0,
 V_CRUISE_MIN = 8
 V_CRUISE_MAX = 145
 V_CRUISE_UNSET = 255
+JUST_TAKEN_FRAMES = 200  # 2 s
 
 
 def update_manual_button_timers(CS: car.CarState, button_timers: dict[car.CarState.ButtonEvent.Type, int]) -> None:
@@ -65,6 +67,8 @@ class VCruiseHelperSP:
     self.speed_limit_final_last = 0.
     self.speed_limit_final_last_kph = 0.
     self.prev_speed_limit_final_last_kph = 0.
+    self.early_available = False  # RESUME takes the map's next limit
+    self.since_taken = JUST_TAKEN_FRAMES  # frames since Speed Limit Assist changed the set speed
     self.req_plus = False
     self.req_minus = False
 
@@ -147,6 +151,7 @@ class VCruiseHelperSP:
     self.speed_limit_final_last = LP_SP.speedLimit.resolver.speedLimitFinalLast
     self.speed_limit_final_last_kph = self.speed_limit_final_last * CV.MS_TO_KPH
     self.sla_state = LP_SP.speedLimit.assist.state
+    self.early_available = LP_SP.speedLimit.assist.early == EarlyState.available
     self.req_plus, self.req_minus = compare_cluster_target(self.v_cruise_cluster_kph * CV.KPH_TO_MS,
                                                            self.speed_limit_final_last, is_metric)
 
@@ -155,7 +160,14 @@ class VCruiseHelperSP:
     return self.has_speed_limit and bool(self.speed_limit_final_last_kph != self.prev_speed_limit_final_last_kph)
 
   def update_speed_limit_assist_pre_active_confirmed(self, button_type: car.CarState.ButtonEvent.Type) -> bool:
+    # just after Speed Limit Assist took a limit RESUME was still meant for it: a step would turn the braking to the sign off
+    if self.vag_stalk_enabled and button_type == ButtonType.resumeCruise and (self.early_available or self.since_taken < JUST_TAKEN_FRAMES):
+      return True
+
     if self.sla_state == SpeedLimitAssistState.preActive or self.prev_sla_state == SpeedLimitAssistState.preActive:
+      # with the MQB stock buttons RESUME takes the limit, also a lower one
+      if self.vag_stalk_enabled and button_type == ButtonType.resumeCruise and self.req_minus:
+        return True
       if button_type in (ButtonType.decelCruise, ButtonType.setCruise) and self.req_minus:
         return True
       if button_type in (ButtonType.accelCruise, ButtonType.resumeCruise) and self.req_plus:
@@ -164,9 +176,13 @@ class VCruiseHelperSP:
     return False
 
   def update_speed_limit_assist_v_cruise_non_pcm(self) -> None:
+    self.since_taken += 1
     if self.sla_state in SLA_ACTIVE_STATES and (self.prev_sla_state not in SLA_ACTIVE_STATES or
                                                 self.update_speed_limit_final_last_changed):
-      self.v_cruise_kph = np.clip(round(self.speed_limit_final_last_kph, 1), self.v_cruise_min, V_CRUISE_MAX)
+      v_cruise_kph = np.clip(round(self.speed_limit_final_last_kph, 1), self.v_cruise_min, V_CRUISE_MAX)
+      if round(v_cruise_kph) != round(self.v_cruise_kph):
+        self.since_taken = 0
+      self.v_cruise_kph = v_cruise_kph
 
     self.prev_sla_state = self.sla_state
     self.prev_speed_limit_final_last_kph = self.speed_limit_final_last_kph

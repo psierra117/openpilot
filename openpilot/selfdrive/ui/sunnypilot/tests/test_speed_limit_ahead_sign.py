@@ -80,7 +80,8 @@ def test_what_it_shows(mocker, toggle, asking, limit, expected):
 
 def taken_messages(state, limit, event="", source=2):
   return {"selfdriveState": SimpleNamespace(alertType=event), "longitudinalPlanSP": SimpleNamespace(speedLimit=SimpleNamespace(
-    resolver=SimpleNamespace(speedLimitLast=limit, source=source), assist=SimpleNamespace(state=state), camera=SimpleNamespace(offerId=0)))}
+    resolver=SimpleNamespace(speedLimitLast=limit, source=source), assist=SimpleNamespace(state=state, pace=0, early=0, earlyLimit=0.),
+    camera=SimpleNamespace(offerId=0)))}
 
 
 def test_a_limit_taken_over_is_new_for_a_few_seconds():
@@ -118,3 +119,38 @@ def test_the_sign_replaces_the_text(mocker):
   for event, text in (("speedLimitChanged/warning", False), ("speedLimitActive/warning", False), ("speedLimitPreActive/warning", True)):
     mocker.patch.object(alert_renderer, "get_alert", return_value=SimpleNamespace(alert_type=event))
     assert (alert_renderer.get_shown_alert() is not None) == text
+
+
+@pytest.mark.parametrize("early,pace,color,res", [("available", "none", None, True), ("accepted", "slowing", "YELLOW_GLOW", False),
+                                                  ("accepted", "tooFast", "RED_GLOW", False), ("accepted", "reached", "GREEN_GLOW", False),
+                                                  ("none", "none", None, None)])
+def test_the_next_limit_can_be_taken_early(mocker, early, pace, color, res):
+  mocker.patch.object(sign_module.gui_app, "font", return_value=None)
+  mocker.patch.object(sign_module, "measure_text_cached", return_value=SimpleNamespace(x=10, y=10))
+  for name in ("draw_circle_v", "draw_text_ex", "draw_rectangle_rounded", "draw_rectangle_rounded_lines_ex"):
+    mocker.patch.object(sign_module.rl, name)
+  mocker.patch.object(sign_module.time, "monotonic", return_value=100.)
+  glow = mocker.patch.object(sign_module, "draw_glow")
+  sm = taken_messages(sign_module.State.active, 100 / 3.6)
+  assist = sm["longitudinalPlanSP"].speedLimit.assist
+  assist.early, assist.pace, assist.earlyLimit = getattr(sign_module.EarlyState, early), getattr(sign_module.Pace, pace), 70 / 3.6
+  mocker.patch.object(sign_module, "ui_state", SimpleNamespace(is_metric=True, show_next_speed_limit=False, sm=sm))
+  sign = sign_module.SpeedLimitAheadSign()
+  sign._upcoming.update(0.05, 0., map_data(70 / 3.6, 600.))
+  sign._taken.update(sm, 100.)
+  for _ in range(30):
+    sign.render(sign_module.rl.Rectangle(60, 0, 476, 240), False, mocker.Mock())
+  assert not sign._broken and (sign._limit_text == "70") == (early != "none")
+  assert (glow.call_args.args[3] if glow.called else None) == (getattr(sign_module, color) if color else None)
+  assert any(c.args[1] == "RES" for c in sign_module.rl.draw_text_ex.call_args_list) == bool(res)
+
+
+def test_yellow_until_slow_enough():
+  taken, State, Pace = sign_module.TakenLimit(), sign_module.State, sign_module.Pace
+  sm = taken_messages(State.active, 20.)
+  sm["longitudinalPlanSP"].speedLimit.assist.pace = Pace.slowing
+  taken.update(sm, 100.)
+  taken.update(sm, 130.)
+  sm["longitudinalPlanSP"].speedLimit.assist.pace = Pace.reached
+  taken.update(sm, 130.1)
+  assert taken.new(134.) and not taken.new(136.) and sign_module.glow_color(taken.pace) == sign_module.GREEN_GLOW

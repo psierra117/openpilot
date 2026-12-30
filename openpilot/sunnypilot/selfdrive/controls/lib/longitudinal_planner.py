@@ -11,15 +11,19 @@ from openpilot.common.constants import CV
 from openpilot.selfdrive.car.cruise import V_CRUISE_MAX
 from openpilot.selfdrive.controls.lib.curve_speed import CurveSpeed
 from openpilot.sunnypilot.selfdrive.controls.lib.e2e_alerts_helper import E2EAlertsHelper
+from openpilot.sunnypilot.selfdrive.controls.lib.firm_brake import FirmBrake
 from openpilot.sunnypilot.selfdrive.controls.lib.smart_cruise_control.smart_cruise_control import SmartCruiseControl
+from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.early_limit import EarlyLimit
+from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.limit_pace import LimitPace
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.speed_limit_ahead import SpeedLimitBrake
-from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.speed_limit_assist import SpeedLimitAssist
+from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.speed_limit_assist import CRUISE_BUTTONS_MINUS, CRUISE_BUTTONS_PLUS, ButtonType, SpeedLimitAssist
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.speed_limit_resolver import SpeedLimitResolver
 from openpilot.sunnypilot.selfdrive.controls.lib.stop_hold import StopHold
 from openpilot.sunnypilot.selfdrive.selfdrived.events import EventsSP
 from openpilot.sunnypilot.models.helpers import get_active_bundle
 
 LongitudinalPlanSource = custom.LongitudinalPlanSP.LongitudinalPlanSource
+EventNameSP = custom.OnroadEventSP.EventName
 
 
 class NoCurveSpeed:
@@ -41,6 +45,9 @@ class LongitudinalPlannerSP:
     self.sla = SpeedLimitAssist(CP, CP_SP)
     self.speed_limit_brake = SpeedLimitBrake()
     self.speed_limit_a_min = 0.
+    self.early_limit = EarlyLimit()
+    self.limit_pace = LimitPace()
+    self.firm_brake = FirmBrake()
     self.generation = int(model_bundle.generation) if (model_bundle := get_active_bundle()) else None
     self.source = LongitudinalPlanSource.cruise
     self.e2e_alerts_helper = E2EAlertsHelper()
@@ -70,14 +77,21 @@ class LongitudinalPlannerSP:
     # Smart Cruise Control
     self.scc.update(sm, long_enabled, long_override, v_ego, a_ego, v_cruise)
 
+    released = self.sla.take_released()
+    self.early_limit.update(self.resolver, self.sla, bool((released >> ButtonType.resumeCruise) & 1))
+
     # Speed Limit Resolver
     self.resolver.update(v_ego, sm)
 
     # Speed Limit Assist
+    taken_early = self.early_limit.takes_over(self.resolver)
     has_speed_limit = self.resolver.speed_limit_valid or self.resolver.speed_limit_last_valid
     self.sla.update(long_enabled, long_override, v_ego, a_ego, v_cruise_cluster, self.resolver.speed_limit,
                     self.resolver.speed_limit_final_last, has_speed_limit, self.resolver.distance, self.events_sp,
-                    self.resolver.force_confirm)
+                    self.resolver.force_confirm, taken_early)
+    if taken_early:
+      self.early_limit.done()
+    self._update_pace(CS, long_enabled, long_override)
 
     targets = {
       LongitudinalPlanSource.cruise: (v_cruise, a_ego),
@@ -90,10 +104,24 @@ class LongitudinalPlannerSP:
     self.output_v_target, self.output_a_target = targets[self.source]
 
     a_min = self.speed_limit_brake.update(self.resolver.predictive, long_enabled, self.sla.is_active, long_override, v_ego,
-                                          self.resolver.speed_limit_final_last, self.resolver.distance, sm['selfdriveState'].personality)
+                                          self.resolver.speed_limit_final_last, self.resolver.distance, sm['selfdriveState'].personality, taken_early)
+    firm = self.firm_brake.update(long_enabled and self.sla.resume_confirms, long_override, v_ego, v_cruise_cluster,
+                                  any((released >> b) & 1 for b in CRUISE_BUTTONS_PLUS), any((released >> b) & 1 for b in CRUISE_BUTTONS_MINUS))
+    a_min = min(a_min, firm)
     # not for Smart Cruise Control's curve speeds
     self.speed_limit_a_min = a_min if self.source in (LongitudinalPlanSource.cruise, LongitudinalPlanSource.speedLimitAssist) else 0.
     return self.output_v_target, self.output_a_target
+
+  def _update_pace(self, CS, long_enabled: bool, long_override: bool) -> None:
+    target, distance = 0., 0.
+    if self.early_limit.accepted > 0.:
+      target, distance = self.resolver.get_target_speed(self.early_limit.accepted), self.resolver.ahead.next_lower[1]
+      if distance <= 0.:  # the map lost it, maybe only for a moment
+        return
+    elif long_enabled and self.sla.is_active:
+      target, distance = self.resolver.speed_limit_final_last, self.resolver.distance
+    if self.limit_pace.update(CS.vEgo, target, distance, long_override or CS.brakePressed or CS.gasPressed or self.firm_brake.active):
+      self.events_sp.add(EventNameSP.speedLimitTooFast)
 
   def _update_curve_speed(self) -> None:
     # with Smart Cruise Control vision on, curve slowdown is its job, not upstream's e2e curve offset
@@ -155,6 +183,9 @@ class LongitudinalPlannerSP:
     assist.active = self.sla.is_active
     assist.vTarget = float(self.sla.output_v_target)
     assist.aTarget = float(self.sla.output_a_target)
+    assist.early = self.early_limit.state
+    assist.earlyLimit = float(self.early_limit.limit)
+    assist.pace = self.limit_pace.pace
 
     # E2E Alerts
     e2eAlerts = longitudinalPlanSP.e2eAlerts

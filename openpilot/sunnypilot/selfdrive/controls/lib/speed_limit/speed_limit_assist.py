@@ -14,6 +14,7 @@ from openpilot.common.realtime import DT_MDL
 from openpilot.selfdrive.controls.lib.drive_helpers import CONTROL_N
 from openpilot.selfdrive.modeld.constants import ModelConstants
 from openpilot.sunnypilot import PARAMS_UPDATE_PERIOD
+from openpilot.sunnypilot.selfdrive.car.vag_stalk import vag_stalk_enabled
 from openpilot.sunnypilot.selfdrive.selfdrived.events import EventsSP
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit import PCM_LONG_REQUIRED_MAX_SET_SPEED, CONFIRM_SPEED_THRESHOLD
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.common import Mode
@@ -31,7 +32,7 @@ DISABLED_GUARD_PERIOD = 0.5  # secs.
 # secs. Time to wait after activation before considering temp deactivation signal.
 PRE_ACTIVE_GUARD_PERIOD = {
   True: 15,
-  False: 5,
+  False: 6,
 }
 SPEED_LIMIT_CHANGED_HOLD_PERIOD = 1  # secs. Time to wait after speed limit change before switching to preActive.
 
@@ -54,6 +55,7 @@ class SpeedLimitAssist:
   v_offset: float
 
   _force_confirm = False
+  _taken_early = False
 
   def __init__(self, CP: car.CarParams, CP_SP: custom.CarParamsSP):
     self.params = Params()
@@ -93,7 +95,10 @@ class SpeedLimitAssist:
 
     self._plus_hold = 0.
     self._minus_hold = 0.
+    self._resume_hold = 0.
+    self.resume_confirms = vag_stalk_enabled(CP, self.params)  # RESUME takes the limit, also a lower one
     self._release_toggle_prev = 0
+    self._released = 0  # since take_released()
 
     # TODO-SP: SLA's own output_a_target for planner
     # Solution functions mapped to respective states
@@ -147,10 +152,12 @@ class SpeedLimitAssist:
       self.is_metric = self.params.get_bool("IsMetric")
       set_speed_limit_assist_availability(self.CP, self.CP_SP, self.params)
       self.enabled = self.params.get("SpeedLimitMode", return_default=True) == Mode.assist
+      self.resume_confirms = vag_stalk_enabled(self.CP, self.params)
 
   def update_buttons(self, release_toggle: int) -> None:
     released = self._release_toggle_prev ^ release_toggle
     self._release_toggle_prev = release_toggle
+    self._released |= released
     if not released:
       return
     now = time.monotonic()
@@ -158,9 +165,24 @@ class SpeedLimitAssist:
       self._plus_hold = max(self._plus_hold, now + CRUISE_BUTTON_CONFIRM_HOLD)
     if any((released >> b) & 1 for b in CRUISE_BUTTONS_MINUS):
       self._minus_hold = max(self._minus_hold, now + CRUISE_BUTTON_CONFIRM_HOLD)
+    if (released >> ButtonType.resumeCruise) & 1:
+      self._resume_hold = now + CRUISE_BUTTON_CONFIRM_HOLD
+
+  def take_released(self) -> int:
+    released, self._released = self._released, 0
+    return released
+
+  def forget_resume(self) -> None:
+    self._resume_hold = self._plus_hold = 0.
+
+  def to_display(self, speed: float) -> int:
+    return round(speed * (CV.MS_TO_KPH if self.is_metric else CV.MS_TO_MPH))
 
   def _get_button_release(self, req_plus: bool, req_minus: bool) -> bool:
     now = time.monotonic()
+    if self.resume_confirms and (req_plus or req_minus) and now <= self._resume_hold:
+      self._resume_hold = self._plus_hold = 0.
+      return True
     if req_plus and now <= self._plus_hold:
       self._plus_hold = 0.
       return True
@@ -320,8 +342,12 @@ class SpeedLimitAssist:
         self.state = SpeedLimitAssistState.disabled
 
       else:
+        # the driver took this limit before the car got here
+        if self._taken_early:
+          self.state = SpeedLimitAssistState.active
+
         # ACTIVE
-        if self.state == SpeedLimitAssistState.active:
+        elif self.state == SpeedLimitAssistState.active:
           if self.v_cruise_cluster_changed:
             self.state = SpeedLimitAssistState.inactive
 
@@ -387,7 +413,7 @@ class SpeedLimitAssist:
 
   def update(self, long_enabled: bool, long_override: bool, v_ego: float, a_ego: float, v_cruise_cluster: float, speed_limit: float,
              speed_limit_final_last: float, has_speed_limit: bool, distance: float, events_sp: EventsSP,
-             force_confirm: bool = False) -> None:
+             force_confirm: bool = False, taken_early: bool = False) -> None:
     self.long_enabled = long_enabled
     self.v_ego = v_ego
     self.a_ego = a_ego
@@ -397,8 +423,11 @@ class SpeedLimitAssist:
     self._speed_limit_final_last = speed_limit_final_last
     self._distance = distance
     self._force_confirm = force_confirm
+    self._taken_early = taken_early
     if self.speed_limit_changed:
-      self._plus_hold = self._minus_hold = 0.  # pressed before the question: not an answer to it
+      self._plus_hold = self._minus_hold = self._resume_hold = 0.  # pressed before the question: not an answer to it
+    if self.resume_confirms and self.state == SpeedLimitAssistState.disabled:
+      self._resume_hold = self._plus_hold = 0.  # it turned cruise on
 
     self.update_params()
     self.update_calculations(v_cruise_cluster)

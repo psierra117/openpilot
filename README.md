@@ -15,10 +15,10 @@ All of them are off by default.
 | Setting | What it does | Available on |
 |---|---|---|
 | **Speed Lock (Experimental)** | Hold the gas for 3 seconds and let go to keep that speed. Overrides the driving model's gentle slowing when no car is ahead. 40 to 112 km/h (25 to 70 mph). | openpilot longitudinal |
-| **MQB Stock ACC Buttons** | The ACC buttons work like the original ACC: large and small steps, preselecting a speed, RESUME and SET. | MQB, openpilot longitudinal |
+| **MQB Stock ACC Buttons** | The ACC buttons work like the original ACC: large and small steps, preselecting a speed, RESUME and SET. While Speed Limit Assist asks about a limit, RESUME takes it, higher or lower. For 2 seconds after it changed the set speed RESUME adds no step. + and then - within 2 seconds brakes firmer (1.0 instead of 0.5 m/s²) down to the set speed. | MQB, openpilot longitudinal |
 | **Separate Distance +/- Buttons** | For cars with two distance buttons: + follows further back, - closer. When off, any distance button cycles through the driving personalities. | MQB, with the setting above |
 | **Assist Max Speed** | Speed Limit Assist never raises the set speed above this speed. | Speed Limit Assist |
-| **Predictive Speed Limits** | Speed Limit Assist acts before the sign instead of behind it, using map data. How early depends on the driving personality. | Speed Limit Assist |
+| **Predictive Speed Limits** | Speed Limit Assist acts before the sign instead of behind it, using map data. How early depends on the driving personality. With MQB Stock ACC Buttons, RESUME takes a lower limit before that, from 10 seconds before the gentle braking (0.5 m/s²) to the sign has to start. | Speed Limit Assist |
 | **Show Next Speed Limit** | A sign with the next speed limit and the distance to it. | comma four |
 | **Standstill Brake Alert** | Asks you to press the brake while the car is coming to a stop, for ACC with Follow to Stop. It does not hold the car. Resume is refused until the car rolls or you press the gas, because the ACC would fault. | MQB, PQ (to be tested), openpilot longitudinal |
 
@@ -43,7 +43,8 @@ It doesn't stop every request to comma: the pairing status, notifications and GP
 ### comma four
 * **All settings:** the settings of the sunnylink app on the device itself, only while the car is off.
 * **Confirming a speed limit:** "confirm with" next to the arrow, together with the speed limit sign.
-* **A speed limit in use** is shown with a green glow, instead of the texts "Set speed changed" and "Auto adjusting to speed limit". The sound stays.
+* **A speed limit in use** is shown with a glow, instead of the texts "Set speed changed" and "Auto adjusting to speed limit". The sound stays. Green: at most 3 % too fast. Yellow: still slowing down. Red, with a sound: brake yourself, the car won't be slow enough at the sign or is still more than 10 % too fast behind it.
+* **"RES" on the next speed limit:** RESUME takes it now.
 * **Screen saver:** shows your own logo from `/data/screensaver.png`, if there is one.
 
 The panda safety code is unchanged.

@@ -174,7 +174,7 @@ def test_main_switch_off_forgets_the_speed():
 
 
 @pytest.mark.parametrize("button,plus,change", [(RES, True, 0), (PLUS, True, 0), (SET, False, 0), (MINUS, False, 0),
-                                                (RES, False, 1), (SET, True, -1), (PLUS, False, 10), (MINUS, True, -10)])
+                                                (RES, False, 0), (SET, True, -1), (PLUS, False, 10), (MINUS, True, -10)])
 def test_confirming_a_speed_limit_does_not_step(button, plus, change):
   c = engaged(80)
   c.helper.sla_state = c.helper.prev_sla_state = AssistState.preActive

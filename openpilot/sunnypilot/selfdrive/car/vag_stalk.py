@@ -2,7 +2,8 @@
 MQB stock ACC buttons (VagStalkBehavior), on the stalk or the steering wheel, for openpilot's own longitudinal control only:
 
 - SPEED +/-: large steps to the next multiple. Also while cruise is off, to preselect a speed. Hold to repeat.
-- RESUME: +1 small step while cruise is on. Turns cruise on with the preselected speed otherwise.
+- RESUME: +1 small step while cruise is on, or takes the limit Speed Limit Assist is asking about,
+  or the map's next lower limit when it's near. Turns cruise on with the preselected speed otherwise.
 - SET: -1 small step while cruise is on, or takes the current speed if the car is much slower than the set speed.
   Turns cruise on with the current speed otherwise.
 - DISTANCE +/-, with MqbSeparateDistanceButtons: one driving personality further back (towards Relaxed) or closer (towards
