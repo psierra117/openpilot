@@ -72,6 +72,7 @@ class SpeedLimitResolver:
     self.predictive = self._get_predictive()
     self.ahead = SpeedLimitAhead()
     self._map_mono_time = 0
+    self._map_age = float('inf')  # s since the map knew the position
 
     self.speed_limit = 0.
     self.speed_limit_last = 0.
@@ -93,6 +94,16 @@ class SpeedLimitResolver:
   @property
   def speed_limit_last_valid(self) -> bool:
     return self.speed_limit_last > 0.
+
+  @property
+  def map_known(self) -> bool:
+    """Without GPS the map goes on with the last position, maybe the one from the last drive"""
+    return self._map_age <= LIMIT_MAX_MAP_DATA_AGE
+
+  @property
+  def confirm_raise(self) -> bool:
+    """Back to the higher limit only because an announced lower one didn't come: maybe the map is wrong"""
+    return self.ahead.gave_up and self.source == SpeedLimitSource.map
 
   def update_params(self):
     if self.frame % int(PARAMS_UPDATE_PERIOD / DT_MDL) == 0:
@@ -134,6 +145,7 @@ class SpeedLimitResolver:
 
   def _get_from_map_data(self, sm: messaging.SubMaster) -> None:
     self._reset_limit_sources(SpeedLimitSource.map)
+    self._map_age = 0. if sm.valid['liveMapDataSP'] and sm.alive['liveMapDataSP'] else self._map_age + DT_MDL
     if self.predictive:
       self._process_map_data_predictive(sm)
     else:
@@ -145,6 +157,9 @@ class SpeedLimitResolver:
     mono_time = sm.logMonoTime['liveMapDataSP']
     map_updated = mono_time != self._map_mono_time
     self._map_mono_time = mono_time
+    if not self.map_known:
+      self.ahead.reset()
+      return
 
     current = map_data.speedLimit if map_data.speedLimitValid else 0.
     next_limit = map_data.speedLimitAhead if map_data.speedLimitAheadValid else 0.

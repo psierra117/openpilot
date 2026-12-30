@@ -78,6 +78,32 @@ def test_turned_off_before_the_sign():
   assert d.step(1) == 50 and d.step(4) == 100
 
 
+def test_the_map_says_nothing_before_the_sign():
+  d = Drive(100, 100, 50)
+  d.until(50)
+  d.map = False
+  while d.to_sign > 0:
+    assert d.step() == 50
+  d.map, d.current, d.next = True, 50, 0
+  assert d.step(2) == 50
+
+
+@pytest.mark.parametrize("current,upcoming,ends,gives_up", [(100, 50, "dropped", True), (100, 50, "never", True), (100, 50, "switched", False),
+                                                            (50, 70, "dropped", False), (0, 50, "dropped", False)])
+def test_only_a_higher_limit_after_giving_up_is_marked(current, upcoming, ends, gives_up):
+  d, marked = Drive(60, current, upcoming, sign=300), 0
+  d.until(upcoming)
+  if ends == "dropped":
+    d.next = 0
+  for _ in range(1200):
+    d.step()
+    if ends == "switched" and d.to_sign < -20:
+      d.current, d.next = upcoming, 0
+    marked += d.ahead.gave_up
+    assert not d.ahead.gave_up or d.limit == pytest.approx(current * KPH)
+  assert marked == gives_up
+
+
 def test_map_timeout():
   d = Drive(100, 100, 50, sign=1000)
   d.step(1)
