@@ -17,11 +17,13 @@ def get_assist_max_speed_options() -> tuple[list[int], int]:
 
 
 def set_assist_max_speed(speed: int) -> None:
-  ui_state.params.put(PARAM, speed, block=True)
+  if ui_state.is_offroad():  # the dial can still be open when the car is turned on
+    ui_state.params.put(PARAM, speed, block=True)
 
 
 def assist_selected() -> bool:
-  return ui_state.speed_limit_mode == Mode.assist
+  # only while offroad, like all settings
+  return ui_state.speed_limit_mode == Mode.assist and ui_state.is_offroad()
 
 
 class AssistMaxSpeedToggle(BigParamControl):
