@@ -54,6 +54,14 @@ def clock(mocker):
   return now
 
 
+@pytest.fixture(autouse=True, params=[False, True], ids=["any car", "stock buttons"])
+def stock_buttons(request):
+  """With the MQB stock buttons RESUME is the answer, see Drive.press()"""
+  Params().put_bool("VagStalkBehavior", request.param, block=True)
+  yield request.param
+  Params().put_bool("VagStalkBehavior", False, block=True)
+
+
 class Drive:
   clock: SimpleNamespace
 
@@ -70,6 +78,7 @@ class Drive:
     self.camera = CameraLimit(params, supported=not self.sla.pcm_op_long)
     self.card = VCruiseHelperSP(structs.CarParams(openpilotLongitudinalControl=True), structs.CarParamsSP(pcmCruiseSpeed=True))
     self.card.v_cruise_min = 8
+    self.card.vag_stalk_enabled = self.sla.resume_confirms
     self.sm = FakeSubMaster()
     self.set_speed = float(set_speed or map_limit)
     self.speed = speed
@@ -94,6 +103,9 @@ class Drive:
 
   def press(self, button):
     """released: confirms what's asked, otherwise changes the set speed by 10"""
+    if self.sla.resume_confirms and self.asks and ((button == Button.accelCruise and self.card.req_plus) or
+                                                   (button == Button.decelCruise and self.card.req_minus)):
+      button = Button.resumeCruise
     if not self.card.update_speed_limit_assist_pre_active_confirmed(button):
       self.set_speed += 10 if button == Button.accelCruise else -10
     self.toggle ^= 1 << button
@@ -174,6 +186,20 @@ def test_resume_takes_it_with_the_stock_buttons(map_limit, limit, policy):
   d.press(Button.resumeCruise)
   d.run(2.)
   assert d.set_speed == limit and d.sla.state == State.active and d.reaction(sign) == ["accepted"]
+
+
+@pytest.mark.parametrize("map_limit,limit", [(100, 80), (50, 30)])
+def test_another_speed_declines_with_the_stock_buttons(map_limit, limit):
+  Params().put_bool("VagStalkBehavior", True, block=True)
+  d = Drive(map_limit)
+  sign = d.sign(limit)
+  d.run(2.)
+  assert d.asked_for == limit
+  assert not d.card.update_speed_limit_assist_pre_active_confirmed(Button.decelCruise)
+  d.set_speed -= 10  # what the button does
+  d.toggle ^= 1 << Button.decelCruise
+  d.run(10.)
+  assert set(d.set_speeds) == {map_limit - 10} and not d.asks and d.reaction(sign) == ["rejected"]
 
 
 @pytest.mark.parametrize("map_limit,limit", [(100, 80), (50, 30)])

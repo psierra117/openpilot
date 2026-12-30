@@ -1,7 +1,7 @@
 """test_early_limit.py's drives, with limits read by the camera"""
 import json
 
-from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.tests.test_early_limit import MINUS, RES, Drive, Early, Pace, State
+from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.tests.test_early_limit import RES, Drive, Early, Pace, State
 from openpilot.sunnypilot.tsr import SERVICE
 
 
@@ -47,7 +47,7 @@ def test_a_sign_much_lower_is_red_with_one_sound(monkeypatch):
   d = CameraDrive(monkeypatch, upcoming=0)
   d.sign(70)
   d.run(2.)
-  d.press(MINUS)
+  d.press(RES)
   d.run(1.)
   assert d.set_speed == 70 and d.sounds == 1 and d.planner.limit_pace.pace == Pace.tooFast
   d.run(20.)

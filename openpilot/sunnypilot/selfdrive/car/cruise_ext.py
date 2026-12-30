@@ -165,9 +165,9 @@ class VCruiseHelperSP:
       return True
 
     if self.sla_state == SpeedLimitAssistState.preActive or self.prev_sla_state == SpeedLimitAssistState.preActive:
-      # with the MQB stock buttons RESUME takes the limit, also a lower one
-      if self.vag_stalk_enabled and button_type == ButtonType.resumeCruise and self.req_minus:
-        return True
+      # with the MQB stock buttons only RESUME takes the limit, also a lower one. The others set another speed instead
+      if self.vag_stalk_enabled:
+        return button_type == ButtonType.resumeCruise and (self.req_plus or self.req_minus)
       if button_type in (ButtonType.decelCruise, ButtonType.setCruise) and self.req_minus:
         return True
       if button_type in (ButtonType.accelCruise, ButtonType.resumeCruise) and self.req_plus:

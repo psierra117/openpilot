@@ -211,6 +211,7 @@ procs += [
   PythonProcess("tsr_compiler", "openpilot.sunnypilot.tsr.compiler", and_(only_offroad, traffic_sign_recognition), enabled=not PC),
 
   PythonProcess("secure_areasd", "openpilot.sunnypilot.secure_areas.secure_areasd", and_(only_onroad, pause_video_secure_areas)),
+  PythonProcess("secure_areas_updater", "openpilot.sunnypilot.secure_areas.update_areas", and_(only_offroad, pause_video_secure_areas), enabled=not PC),
 
   # Backup
   PythonProcess("backup_manager", "openpilot.sunnypilot.sunnylink.backups.manager", and_(only_offroad, sunnylink_ready_shim)),

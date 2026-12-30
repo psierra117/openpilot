@@ -195,8 +195,9 @@ class DeviceLayoutMici(NavScroller):
                                                 "recorded on the device. Turned on again, it also uploads the drives still on the device.")
     pause_video = BigParamControl("no video at military sites & airports", SECURE_AREAS_PARAM,
                                   description="Records no video there, from no camera. The log is still written. Without GPS the last known " +
-                                              "position counts. If it was close to such a place, video waits for GPS. Needs the area file, " +
-                                              "without it no video is recorded at all.")
+                                              "position counts. If it was close to such a place, video waits for GPS. The areas are " +
+                                              "downloaded while the car is off, for the country chosen for the maps. Without them, " +
+                                              "and in other countries, no video is recorded.")
     self._param_toggles = (("RecordFront", record_front), ("RecordAudio", record_mic), ("CommaConnectEnabled", comma_connect),
                            (SECURE_AREAS_PARAM, pause_video))
 

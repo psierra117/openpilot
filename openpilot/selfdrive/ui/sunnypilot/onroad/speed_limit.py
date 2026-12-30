@@ -47,6 +47,18 @@ class IconSide(StrEnum):
   right = 'right'
 
 
+def draw_resume_button(center: rl.Vector2, width: float, alpha: float) -> None:
+  """The button that takes the speed limit, instead of an arrow. alpha: 0 to 255"""
+  height = width * 0.56
+  black, white = rl.Color(0, 0, 0, int(alpha)), rl.Color(255, 255, 255, int(alpha))
+  box = rl.Rectangle(center.x - width / 2, center.y - height / 2, width, height)
+  rl.draw_rectangle_rounded(box, 1., 16, black)
+  rl.draw_rectangle_rounded_lines_ex(box, 1., 16, max(2., width * 0.04), white)
+  font, size = gui_app.font(FontWeight.BOLD), round(width * 0.34)
+  text = measure_text_cached(font, "RES", size)
+  rl.draw_text_ex(font, "RES", rl.Vector2(center.x - text.x / 2, center.y - text.y / 2), size, 0, white)
+
+
 class SpeedLimitAlertRenderer:
   ARROW_SIZE = 90 if HARDWARE.get_device_type() == 'mici' else 200
 
@@ -56,6 +68,7 @@ class SpeedLimitAlertRenderer:
 
     blank_image = rl.gen_image_color(self.ARROW_SIZE, self.ARROW_SIZE, rl.Color(0, 0, 0, 0))
     self.arrow_blank = rl.load_texture_from_image(blank_image)
+    self.resume_button = rl.load_texture_from_image(blank_image)  # keeps the place, see draw_resume_button()
     rl.unload_image(blank_image)
 
     self._pre_active_fade = AlertFadeAnimator(gui_app.target_fps, duration_on=0.75, rc=0.05)
@@ -82,7 +95,10 @@ class SpeedLimitAlertRenderer:
       set_speed_round = round(set_speed)
       speed_limit_round = round(speed_limit_final_last * speed_conv)
 
-      if set_speed_round < speed_limit_round:
+      if ui_state.vag_stalk:
+        if set_speed_round != speed_limit_round:
+          txt_icon = self.resume_button
+      elif set_speed_round < speed_limit_round:
         txt_icon = self.arrow_up
       elif set_speed_round > speed_limit_round:
         txt_icon = self.arrow_down
@@ -227,6 +243,9 @@ class SpeedLimitRenderer(Widget, SpeedLimitAlertRenderer):
       arrow_spacing = int(sign_margin * 1.4)
       arrow_x = sign_rect.x + sign_rect.width + arrow_spacing
       arrow_y = sign_rect.y + (sign_rect.height - txt_icon.height) / 2
+      if txt_icon is self.resume_button:
+        draw_resume_button(rl.Vector2(arrow_x + txt_icon.width / 2, arrow_y + txt_icon.height / 2), txt_icon.width, icon_alpha)
+        return
       color = rl.Color(255, 255, 255, int(icon_alpha))
       rl.draw_texture_ex(txt_icon, rl.Vector2(arrow_x, arrow_y), 0.0, 1.0, color)
 

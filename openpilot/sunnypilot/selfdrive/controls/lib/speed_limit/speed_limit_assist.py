@@ -95,7 +95,7 @@ class SpeedLimitAssist:
     self._plus_hold = 0.
     self._minus_hold = 0.
     self._resume_hold = 0.
-    self.resume_confirms = vag_stalk_enabled(CP, self.params)  # RESUME takes the limit, also a lower one
+    self.resume_confirms = vag_stalk_enabled(CP, self.params)  # only RESUME takes the limit, also a lower one
     self._release_toggle_prev = 0
     self._released = 0  # since take_released()
     self._held_before = 0
@@ -186,9 +186,11 @@ class SpeedLimitAssist:
 
   def _get_button_release(self, req_plus: bool, req_minus: bool) -> bool:
     now = time.monotonic()
-    if self.resume_confirms and (req_plus or req_minus) and now <= self._resume_hold:
-      self._resume_hold = self._plus_hold = 0.
-      return True
+    if self.resume_confirms:  # only RESUME, the other buttons set another speed
+      taken = (req_plus or req_minus) and now <= self._resume_hold
+      if taken:
+        self.forget_resume()
+      return taken
     if req_plus and now <= self._plus_hold:
       self._plus_hold = 0.
       return True
@@ -365,6 +367,8 @@ class SpeedLimitAssist:
         elif self.state == SpeedLimitAssistState.preActive:
           if self._update_non_pcm_long_confirmed_state():
             self.state = SpeedLimitAssistState.active
+          elif self.resume_confirms and self.v_cruise_cluster_changed and not self.speed_limit_changed:
+            self.state = SpeedLimitAssistState.inactive  # the driver chose another speed
           elif self.pre_active_timer <= 0:
             # Timeout - session ended
             self.state = SpeedLimitAssistState.inactive

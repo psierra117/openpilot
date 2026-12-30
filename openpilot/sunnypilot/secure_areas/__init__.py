@@ -13,7 +13,7 @@ import time
 from pathlib import Path
 
 PARAM = "PauseVideoSecureAreas"
-AREAS_FILE = Path("/data/secure_areas/areas.npz")  # made by build_areas.py
+AREAS_FILE = Path("/data/secure_areas/areas.npz")  # made by update_areas.py
 ALLOWED_UNTIL = Path("/dev/shm/video_allowed_until")
 LAST_CLEARANCE_FILE = AREAS_FILE.with_name("last_clearance.json")
 IN_AREA_UNTIL = Path("/dev/shm/secure_area_until")  # for the screen

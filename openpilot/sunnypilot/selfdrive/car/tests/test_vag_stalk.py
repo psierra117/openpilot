@@ -173,9 +173,9 @@ def test_main_switch_off_forgets_the_speed():
   assert c.v == V_CRUISE_UNSET
 
 
-@pytest.mark.parametrize("button,plus,change", [(RES, True, 0), (PLUS, True, 0), (SET, False, 0), (MINUS, False, 0),
-                                                (RES, False, 0), (SET, True, -1), (PLUS, False, 10), (MINUS, True, -10)])
-def test_confirming_a_speed_limit_does_not_step(button, plus, change):
+@pytest.mark.parametrize("button,plus,change", [(RES, True, 0), (RES, False, 0), (PLUS, True, 10), (PLUS, False, 10),
+                                                (SET, True, -1), (SET, False, -1), (MINUS, True, -10), (MINUS, False, -10)])
+def test_only_resume_answers_about_a_speed_limit(button, plus, change):
   c = engaged(80)
   c.helper.sla_state = c.helper.prev_sla_state = AssistState.preActive
   c.helper.req_plus, c.helper.req_minus = plus, not plus
