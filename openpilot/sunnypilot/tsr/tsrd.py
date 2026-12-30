@@ -63,6 +63,9 @@ class Places:
   def add(self, t: float, route: str, segment: int, frame: int) -> None:
     self.recent.append((t, f"{route}--{segment}, {frame}"))
 
+  def add_without_video(self, t: float) -> None:
+    self.recent.append((t, "no video"))
+
   def at(self, t: float) -> str:
     return min(self.recent, key=lambda place: abs(place[0] - t))[1]
 
@@ -147,9 +150,14 @@ def recognize(params: Params, log: SignLog) -> None:
       if (buf.width, buf.height) != (WIDTH, HEIGHT):
         raise RuntimeError(f"the camera has {buf.width}x{buf.height} instead of {WIDTH}x{HEIGHT} px, only the comma four is supported")
       sm.update(0)
-      route = route or params.get("CurrentRoute") or ""  # loggerd may start later
-      idx = sm[VIDEO].idx
-      places.add(t, route or "-", idx.segmentNum, idx.segmentId)
+      if sm.alive[VIDEO]:
+        if pictures % HZ == 0 or not route:
+          route = params.get("CurrentRoute") or ""  # loggerd can write it a moment after the first picture
+        idx = sm[VIDEO].idx
+        places.add(t, route or "-", idx.segmentNum, idx.segmentId)
+      else:  # paused at a military site or an airport. A new route starts afterwards
+        route = ""
+        places.add_without_video(t)
 
       frame = Frame(buf.data, buf.stride, buf.uv_offset)
       frame.detector_input(networks.host["detector"])
@@ -157,7 +165,7 @@ def recognize(params: Params, log: SignLog) -> None:
 
       v = sm["carState"].vEgo if sm.seen["carState"] else None
       map_data = sm["liveMapDataSP"]
-      map_limit = round(map_data.speedLimit * CV.MS_TO_KPH) if sm.alive["liveMapDataSP"] and map_data.speedLimitValid else 0
+      map_limit = round(map_data.speedLimit * CV.MS_TO_KPH) if sm.alive["liveMapDataSP"] and sm.valid["liveMapDataSP"] and map_data.speedLimitValid else 0
       set_speed = round(min(sm["carState"].vCruiseCluster, 255.))
       for sign in tracker.update(detections, t, v):
         reporter.add(sign, t, places.at(sign.t), map_limit, 0 if set_speed == 255 else set_speed)

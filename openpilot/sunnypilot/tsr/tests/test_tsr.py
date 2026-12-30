@@ -180,6 +180,14 @@ def test_the_log_names_the_picture_with_the_sign():
   assert place == "route--3, 1196" and now.startswith("route--4")
 
 
+def test_places_without_video():
+  places = tsrd.Places()
+  places.add(1., "route", 0, 5)
+  places.add_without_video(2.)
+  places.add(3., "next", 0, 1)
+  assert [places.at(t) for t in (1.1, 2.1, 3.)] == ["route--0, 5", "no video", "next--0, 1"]
+
+
 def test_log_stays_small_and_never_raises(tmp_path):
   for i in range(10):
     (tmp_path / f"2026-01-0{i}.txt").write_bytes(b"x" * 100)

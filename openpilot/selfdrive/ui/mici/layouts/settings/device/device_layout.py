@@ -14,6 +14,7 @@ from openpilot.selfdrive.ui.mici.widgets.dialog import BigDialog, BigConfirmatio
 from openpilot.selfdrive.ui.mici.onroad.cabin_camera_dialog import CabinCameraDialog
 from openpilot.selfdrive.ui.mici.layouts.onboarding import TrainingGuide, TermsPage
 from openpilot.selfdrive.ui.layouts.settings.common import restart_needed_callback
+from openpilot.sunnypilot.secure_areas import PARAM as SECURE_AREAS_PARAM
 from openpilot.system.ui.lib.application import gui_app, MousePos
 from openpilot.selfdrive.ui.sunnypilot.mici.layouts.onboarding import ReviewTrainingGuideSP
 from openpilot.system.ui.lib.multilang import tr
@@ -192,7 +193,12 @@ class DeviceLayoutMici(NavScroller):
     comma_connect = BigParamControl("comma connect", "CommaConnectEnabled",
                                     description="Uploads drives and logs to comma and keeps a connection to its servers. When off, drives are still " +
                                                 "recorded on the device. Turned on again, it also uploads the drives still on the device.")
-    self._param_toggles = (("RecordFront", record_front), ("RecordAudio", record_mic), ("CommaConnectEnabled", comma_connect))
+    pause_video = BigParamControl("no video at military sites & airports", SECURE_AREAS_PARAM,
+                                  description="Records no video there, from no camera. The log is still written. Without GPS the last known " +
+                                              "position counts. If it was close to such a place, video waits for GPS. Needs the area file, " +
+                                              "without it no video is recorded at all.")
+    self._param_toggles = (("RecordFront", record_front), ("RecordAudio", record_mic), ("CommaConnectEnabled", comma_connect),
+                           (SECURE_AREAS_PARAM, pause_video))
 
     regulatory_btn = BigButton("regulatory info", "", gui_app.texture("icons_mici/settings/device/info.png", 64, 64))
     regulatory_btn.set_click_callback(self._on_regulatory)
@@ -218,6 +224,7 @@ class DeviceLayoutMici(NavScroller):
       record_front,
       record_mic,
       comma_connect,
+      pause_video,
       review_training_guide_btn,
       cabin_cam_btn,
       terms_btn,

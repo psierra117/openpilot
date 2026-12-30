@@ -13,6 +13,7 @@ from openpilot.sunnypilot.mapd.mapd_manager import MAPD_PATH
 
 from openpilot.sunnypilot.models.helpers import get_active_model_runner
 from openpilot.sunnypilot.tsr import Mode as TsrMode, get_mode as get_tsr_mode, models_present as tsr_models_present
+from openpilot.sunnypilot.secure_areas import PARAM as SECURE_AREAS_PARAM, Recording, video_allowed
 from openpilot.sunnypilot.sunnylink.utils import sunnylink_need_register, sunnylink_ready, use_sunnylink_uploader
 
 WEBCAM = os.getenv("USE_WEBCAM") is not None
@@ -110,6 +111,20 @@ def bluetooth_ready(started: bool, params: Params, CP: car.CarParams) -> bool:
 def traffic_sign_recognition(started: bool, params: Params, CP: car.CarParams) -> bool:
   return get_tsr_mode(params) != TsrMode.off and tsr_models_present()
 
+def pause_video_secure_areas(started: bool, params: Params, CP: car.CarParams) -> bool:
+  return params.get_bool(SECURE_AREAS_PARAM)
+
+recording = Recording(lambda: managed_processes["loggerd"].proc is not None)
+
+def record_video(started: bool, params: Params, CP: car.CarParams) -> bool:
+  return started and (not params.get_bool(SECURE_AREAS_PARAM) or video_allowed())
+
+def run_loggerd(started: bool, params: Params, CP: car.CarParams) -> bool:
+  return recording.loggerd(logging(started, params, CP), record_video(started, params, CP))
+
+def run_encoderd(started: bool, params: Params, CP: car.CarParams) -> bool:
+  return recording.encoderd(logging(started, params, CP), record_video(started, params, CP))
+
 def uploader_ready(started: bool, params: Params, CP: car.CarParams) -> bool:
   if not params.get_bool("CommaConnectEnabled"):
     return False
@@ -128,8 +143,8 @@ def and_(*fns):
 procs = [
   DaemonProcess("manage_athenad", "openpilot.system.athena.manage_athenad", "AthenadPid", always_run),
 
-  NativeProcess("loggerd", "openpilot/system/loggerd", ["./loggerd"], logging),
-  NativeProcess("encoderd", "openpilot/system/loggerd", ["./encoderd"], only_onroad),
+  NativeProcess("loggerd", "openpilot/system/loggerd", ["./loggerd"], run_loggerd),
+  NativeProcess("encoderd", "openpilot/system/loggerd", ["./encoderd"], run_encoderd),
   NativeProcess("stream_encoderd", "openpilot/system/loggerd", ["./encoderd", "--stream"], or_(livestream, notcar)),
   PythonProcess("logmessaged", "openpilot.system.logmessaged", always_run),
 
@@ -194,6 +209,8 @@ procs += [
   # Traffic Sign Recognition
   PythonProcess("tsrd", "openpilot.sunnypilot.tsr.tsrd", and_(only_onroad, traffic_sign_recognition), enabled=not PC),
   PythonProcess("tsr_compiler", "openpilot.sunnypilot.tsr.compiler", and_(only_offroad, traffic_sign_recognition), enabled=not PC),
+
+  PythonProcess("secure_areasd", "openpilot.sunnypilot.secure_areas.secure_areasd", and_(only_onroad, pause_video_secure_areas)),
 
   # Backup
   PythonProcess("backup_manager", "openpilot.sunnypilot.sunnylink.backups.manager", and_(only_offroad, sunnylink_ready_shim)),
