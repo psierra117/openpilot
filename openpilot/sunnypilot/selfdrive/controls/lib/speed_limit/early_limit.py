@@ -1,7 +1,8 @@
-"""Take the map's next lower limit before Speed Limit Assist asks about it, with RESUME of the MQB stock ACC buttons.
+"""Take the map's next limit before Speed Limit Assist asks about it, with RESUME of the MQB stock ACC buttons.
 
-Offered from EARLY_S before the gentle braking has to start. Once taken nothing happens until then, and the car is at the new
-speed at the sign. Changing the set speed or turning cruise off takes it back, and so does the map when it drops the limit.
+A lower one is offered from EARLY_S before the gentle braking has to start, a higher one from EARLY_S before its sign. Once
+taken nothing happens until then: the car is at the lower speed at the sign, and speeds up just before it.
+Changing the set speed or turning cruise off takes it back, and so does the map when it drops the limit.
 """
 from openpilot.cereal import custom
 from openpilot.common.realtime import DT_MDL
@@ -53,27 +54,28 @@ class EarlyLimit:
 
   def _keep(self, resolver, usable: bool) -> None:
     ahead = resolver.ahead
-    known = same(ahead.limit, self.accepted) if ahead.limit > 0. else same(ahead.next_lower[0], self.accepted)
+    known = same(ahead.limit, self.accepted) if ahead.limit > 0. else same(ahead.coming[0], self.accepted)
     self._missing_s = 0. if known else self._missing_s + self.dt
     if not usable or self._missing_s > MAP_TIMEOUT_S:
       self.accepted = 0.
 
   def _get_offer(self, resolver, sla) -> float:
-    limit, distance = resolver.ahead.next_lower
+    limit, distance = resolver.ahead.coming
     if limit <= 0. or sla.state == State.preActive or not resolver.map_known or resolver.v_ego < MIN_SPEED:
       return 0.
     # another source would win against the map
     car, policy = resolver.limit_solutions[Source.car], resolver.policy
     if policy == Policy.car_state_only or (car > 0. and (policy == Policy.car_state_priority or (policy == Policy.combined and car <= limit))):
       return 0.
-    target = resolver.get_target_speed(limit)
-    if sla.to_display(target) >= sla.v_cruise_cluster_conv:
+    target, higher = resolver.get_target_speed(limit), resolver.ahead.is_higher(limit)
+    change = sla.to_display(target) - sla.v_cruise_cluster_conv
+    if change == 0 or (change > 0) != higher:
       return 0.
-    near = distance <= brake_distance(resolver.v_ego, target, EARLY_DECEL) + EARLY_S * resolver.v_ego
+    near = distance <= (0. if higher else brake_distance(resolver.v_ego, target, EARLY_DECEL)) + EARLY_S * resolver.v_ego
     return limit if near or same(limit, self.offered) else 0.
 
   def takes_over(self, resolver) -> bool:
-    """After the resolver: the braking starts now, without a question"""
+    """After the resolver: the change starts now, without a question"""
     return self.accepted > 0. and resolver.source == Source.map and same(resolver.speed_limit, self.accepted)
 
   def done(self) -> None:

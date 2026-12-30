@@ -118,7 +118,7 @@ class LongitudinalPlannerSP:
   def _update_pace(self, CS, long_enabled: bool, long_override: bool) -> None:
     target, distance = 0., 0.
     if self.early_limit.accepted > 0.:
-      target, distance = self.resolver.get_target_speed(self.early_limit.accepted), self.resolver.ahead.next_lower[1]
+      target, distance = self.resolver.get_target_speed(self.early_limit.accepted), self.resolver.ahead.coming[1]
       if distance <= 0.:  # the map lost it, maybe only for a moment
         return
     elif long_enabled and self.sla.is_active:

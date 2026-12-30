@@ -15,6 +15,8 @@ from openpilot.sunnypilot.selfdrive.controls.lib.longitudinal_planner import Lon
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit import speed_limit_assist
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.common import Mode, Policy
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.limit_pace import LimitPace
+from openpilot.sunnypilot.selfdrive.controls.lib.speed_up import SpeedUp
+from openpilot.selfdrive.modeld.constants import ModelConstants
 from openpilot.sunnypilot.selfdrive.selfdrived.button_state_tracker import ButtonStateTracker
 
 ButtonEvent = car.CarState.ButtonEvent
@@ -46,6 +48,7 @@ class Drive:
     scc = self.planner.scc
     monkeypatch.setattr(scc, "update", lambda *a: None)
     scc.vision.output_v_target = scc.map.output_v_target = 255.
+    self.speed_up, self.a_model = SpeedUp(), None  # the model's own wish, None: it never holds the car back
     self.buttons, self.events, self.toggle = ButtonStateTracker(), [], 0
     self.v, self.a, self.a_cmd, self.to_sign = kph * CV.KPH_TO_MS, 0., 0., sign
     self.current, self.upcoming, self.map = current, upcoming, True
@@ -98,6 +101,13 @@ class Drive:
     a_prev = self.a_cmd
     v_target, _ = self.planner.update_targets(sm, self.v, self.a, self.card.v_cruise_kph * CV.KPH_TO_MS)
     self.a_cmd = get_cruise_accel(v_target, self.v, self.a_cmd, a_prev, DT_MDL, min(A_CRUISE_MIN, self.planner.speed_limit_a_min))
+    self.a_out = self.a_cmd
+    if self.a_model is not None:
+      sm["radarState"] = SimpleNamespace(leadOne=SimpleNamespace(present=False), leadTwo=SimpleNamespace(present=False))
+      sm["carState"].leftBlinker = sm["carState"].rightBlinker = False
+      sm["modelV2"] = SimpleNamespace(velocity=SimpleNamespace(x=[self.v] * len(ModelConstants.T_IDXS)), action=SimpleNamespace(shouldStop=False))
+      self.speed_up.update(sm, self.enabled, self.gas or self.brake, self.v, self.card.v_cruise_kph * CV.KPH_TO_MS)
+      self.a_out = self.a_cmd = min(self.a_cmd, self.speed_up.lift(sm, self.a_model, self.a_cmd, a_prev, 0., self.planner.source))
     self.a += (self.a_cmd - self.a) * DT_MDL / 0.4  # the car's delay
     self.v = max(0., self.v + self.a * DT_MDL)
     self.to_sign -= self.v * DT_MDL
@@ -282,7 +292,7 @@ def test_turning_cruise_off_takes_it_back(monkeypatch):
   assert d.early == Early.none
 
 
-@pytest.mark.parametrize("kwargs", [{"vag": False}, {"upcoming": 120}, {"kph": 60}, {"policy": Policy.car_state_only}])
+@pytest.mark.parametrize("kwargs", [{"vag": False}, {"vag": False, "upcoming": 120}, {"upcoming": 100}, {"kph": 60}, {"policy": Policy.car_state_only}])
 def test_when_its_not_offered(monkeypatch, kwargs):
   d = Drive(monkeypatch, sign=700., **kwargs)
   seen = set()
@@ -290,6 +300,53 @@ def test_when_its_not_offered(monkeypatch, kwargs):
     d.step()
     seen.add(d.early)
   assert seen == {Early.none}
+
+
+def test_a_higher_limit_taken_early(monkeypatch):
+  d = Drive(monkeypatch, kph=50, current=50, upcoming=70, sign=600.)
+  d.until(200)
+  assert d.early == Early.none
+  d.until(120)
+  assert d.early == Early.available
+  d.press(RES)
+  assert d.early == Early.accepted and d.set_speed == 50
+  d.until(30)
+  assert d.set_speed == 50 and d.kph < 51
+  states = []
+  while d.to_sign > 0:
+    d.step()
+    states.append(d.planner.sla.state)
+  assert State.preActive not in states and d.set_speed == 70 and d.kph < 56 and d.sounds == 0
+  d.run(15.)
+  assert d.set_speed == 70 and d.kph > 68 and d.planner.limit_pace.pace == Pace.reached
+
+
+@pytest.mark.parametrize("personality", [Personality.relaxed, Personality.standard, Personality.aggressive])
+@pytest.mark.parametrize("current,upcoming", [(30, 50), (50, 60), (50, 70), (60, 70), (70, 80), (70, 100), (80, 100), (100, 120), (120, 130)])
+def test_a_higher_limit_is_reached_behind_the_sign(monkeypatch, personality, current, upcoming):
+  d = Drive(monkeypatch, kph=current, current=current, upcoming=upcoming, sign=600., personality=personality)
+  d.a_model = 0.
+  while d.early != Early.available:
+    d.step()
+  d.press(RES)
+  assert d.early == Early.accepted
+  states, at_sign = [], None
+  while d.kph < upcoming - 1. and d.to_sign > -1500.:
+    d.step()
+    states.append(d.planner.sla.state)
+    assert d.planner.speed_limit_a_min == 0.  # nothing of a lower limit's braking
+    if at_sign is None and d.to_sign <= 0.:
+      at_sign = d.kph
+  assert State.preActive not in states and d.set_speed == upcoming
+  assert 50. <= -d.to_sign < 800. and at_sign < current + 8.
+  d.run(3.)
+  assert d.kph <= upcoming + 1.
+
+
+def test_a_higher_limit_still_asks_without_it(monkeypatch):
+  d = Drive(monkeypatch, kph=50, current=50, upcoming=70, sign=600.)
+  d.until(5)
+  assert d.set_speed == 50 and d.planner.sla.state == State.preActive
 
 
 @pytest.mark.parametrize("distance,sounds", [(260, 0), (90, 1)])

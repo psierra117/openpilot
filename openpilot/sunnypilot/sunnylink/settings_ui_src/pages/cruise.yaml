@@ -43,7 +43,7 @@ sections:
     title: MQB Stock ACC Buttons
     description: Makes the ACC buttons work like the original ACC, on the cruise stalk or the steering wheel. +/- changes the
       speed in large steps, also while cruise is off to preselect a speed. RESUME turns cruise on with that speed, then adds a
-      small step. SET turns cruise on with the current speed, then takes off a small step. While Speed Limit Assist asks about a limit, RESUME takes it, higher or lower. + and then - within 2 seconds brakes firmer down to the set speed. Steps are 1 and 10, or your Custom
+      small step. SET turns cruise on with the current speed, then takes off a small step. While Speed Limit Assist asks about a limit, RESUME takes it, higher or lower. + and then - within 2 seconds brakes firmer down to the set speed. A higher set speed is reached faster on a clear road, depending on the driving personality. Steps are 1 and 10, or your Custom
       ACC Speed Intervals (short press is the small step, long press the large one).
     visibility:
     - type: capability
@@ -237,7 +237,7 @@ sections:
       widget: toggle
       title: Predictive Speed Limits
       description: Speed Limit Assist acts before the sign instead of behind it, using map data. It still asks for confirmation
-        like before. Aggressive brakes later and firmer, Relaxed starts early and coasts. With MQB Stock ACC Buttons, RESUME takes a lower limit up to 10 seconds before that, for gentle braking to the sign. Higher limits come 1.5 seconds
+        like before. Aggressive brakes later and firmer, Relaxed starts early and coasts. With MQB Stock ACC Buttons, RESUME takes a limit up to 10 seconds before that, with gentle braking to a lower one. Higher limits come 1.5 seconds
         before the sign. Wrong map data can cause unexpected braking, the gas pedal always overrides it.
       visibility:
       - type: param
