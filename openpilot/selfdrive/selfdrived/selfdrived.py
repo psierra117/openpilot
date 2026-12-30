@@ -257,7 +257,7 @@ class SelfdriveD:
 
     # Block resume if cruise never previously enabled
     resume_pressed = any(be.type in (ButtonType.accelCruise, ButtonType.resumeCruise) for be in CS.buttonEvents)
-    # with the VAG stalk behavior it takes the current speed then, like SET
+    # with the MQB stock ACC buttons it takes the current speed then, like SET
     if not self.CP.pcmCruise and CS.vCruise > 250 and resume_pressed and not self.vag_stalk_enabled:
       self.events.add(EventName.resumeBlocked)
 

@@ -157,7 +157,7 @@ class HudRenderer(Widget):
 
     set_speed = car_state.vCruiseCluster
     engaged = sm['selfdriveState'].enabled
-    # VAG stalk behavior: also show the speed preselected while cruise is off
+    # MQB stock ACC buttons: also show the speed preselected while cruise is off
     self._preselected = ui_state.vag_stalk and not engaged and 0 < set_speed < SET_SPEED_NA
     if (set_speed != self.set_speed and (engaged or self._preselected)) or (engaged and not self._engaged):
       self._set_speed_changed_time = rl.get_time()

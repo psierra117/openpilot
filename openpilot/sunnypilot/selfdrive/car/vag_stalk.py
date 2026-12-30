@@ -1,11 +1,12 @@
 """
-VAG cruise stalk behavior (VagStalkBehavior), for openpilot's own longitudinal control only:
+MQB stock ACC buttons (VagStalkBehavior), on the stalk or the steering wheel, for openpilot's own longitudinal control only:
 
 - SPEED +/-: large steps to the next multiple. Also while cruise is off, to preselect a speed. Hold to repeat.
 - RESUME: +1 small step while cruise is on. Turns cruise on with the preselected speed otherwise.
 - SET: -1 small step while cruise is on, or takes the current speed if the car is much slower than the set speed.
   Turns cruise on with the current speed otherwise.
 - DISTANCE +/-: one driving personality further back (towards Relaxed) or closer (towards Aggressive), stops at the ends.
+  A single DISTANCE button goes further back each time, and from Relaxed to Aggressive.
 
 Which buttons turn cruise on is up to the car port and the panda, and isn't changed here.
 """
@@ -37,6 +38,8 @@ def step_personality(CS, personality: int) -> int | None:
   steps = [DISTANCE_STEP[b.type.raw] for b in CS.buttonEvents if not b.pressed and b.type.raw in DISTANCE_STEP]
   if not steps:
     return None
+  if len(set(steps)) == 2:  # the single button
+    return (personality + 1) % 3
   return min(max(personality + sum(steps), log.LongitudinalPersonality.aggressive), log.LongitudinalPersonality.relaxed)
 
 

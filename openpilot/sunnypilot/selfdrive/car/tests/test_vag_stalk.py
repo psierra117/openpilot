@@ -187,6 +187,11 @@ def test_distance_buttons():
   assert release(FURTHER, AGGRESSIVE) == STANDARD and release(FURTHER, STANDARD) == RELAXED
   assert release(CLOSER, RELAXED) == STANDARD and release(CLOSER, STANDARD) == AGGRESSIVE
   assert release(FURTHER, RELAXED) == RELAXED and release(CLOSER, AGGRESSIVE) == AGGRESSIVE  # no wrap around
+
+  def single(personality):
+    return step_personality(car.CarState(buttonEvents=[ButtonEvent(type=b, pressed=False) for b in (CLOSER, FURTHER)]), personality)
+
+  assert [single(p) for p in (AGGRESSIVE, STANDARD, RELAXED)] == [STANDARD, RELAXED, AGGRESSIVE]
   assert release(FURTHER, STANDARD, pressed=True) is None and release(PLUS, STANDARD) is None
 
 
@@ -206,6 +211,8 @@ def test_distance_buttons_as_sent_by_the_car():
     return [(str(e.type), e.pressed) for e in CarState.create_button_events(cs, SimpleNamespace(vl={"GRA_ACC_01": values}), buttons)]
 
   assert [events(v) for v in (2, 0, 1, 0)] == [[("altButton2", True)], [("altButton2", False)], [("gapAdjustCruise", True)], [("gapAdjustCruise", False)]]
+  # a single button (not measured, from the MEB DBC): both at once
+  assert [events(v) for v in (3, 0)] == [[("gapAdjustCruise", True), ("altButton2", True)], [("gapAdjustCruise", False), ("altButton2", False)]]
 
 
 @pytest.mark.parametrize("brand,op_long,pcm", [("toyota", True, False), ("volkswagen", False, False), ("volkswagen", True, True)])
