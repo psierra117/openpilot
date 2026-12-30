@@ -1,16 +1,23 @@
 """
 The map's next speed limit as a small road sign with the distance to it, for the comma four.
+A limit Speed Limit Assist has taken over is shown for a few seconds with a green glow.
 With ShowNextSpeedLimit: at the top left while the set speed isn't. While Speed Limit Assist asks to confirm a limit, its
 sign is always shown, with the distance if it's still ahead.
 """
+import time
+
 import raylib_nb as rl
 
+from openpilot.cereal import custom
 from openpilot.common.constants import CV
 from openpilot.common.filter_simple import FirstOrderFilter
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.ui.lib.application import FontWeight, gui_app
 from openpilot.system.ui.lib.text_measure import measure_text_cached
+
+State = custom.LongitudinalPlanSP.SpeedLimit.AssistState
+TAKEN_STATES = (State.active, State.adapting)
 
 METER_TO_FOOT = 3.28084
 FOOT_PER_MILE = 5280
@@ -20,6 +27,8 @@ MARGIN = 16
 RED = (201, 34, 49)
 MAP_TIMEOUT_S = 3.0
 NEAR_SIGN_M = 50.
+TAKEN_S = 5.
+GLOW, GLOW_WIDTH, GLOW_STEPS = (40, 235, 100), 14, 7
 
 
 def format_distance(meters: float, is_metric: bool) -> str:
@@ -62,11 +71,43 @@ class UpcomingLimit:
       self._passed = True
 
 
+def draw_glow(center: rl.Vector2, radius: float, opacity: int) -> None:
+  for i in range(GLOW_STEPS):  # they add up towards the sign
+    rl.draw_circle_v(center, radius + GLOW_WIDTH * (1 - i / GLOW_STEPS), rl.Color(*GLOW, opacity // 4))
+
+
+class TakenLimit:
+  """The limit Speed Limit Assist is driving with"""
+  def __init__(self):
+    self.limit = 0.  # m/s, 0 if the driver chose another speed
+    self._until = 0.
+    self._event = False
+    self._limit_shown = 0.
+
+  def update(self, sm, now: float) -> None:
+    speed_limit = sm["longitudinalPlanSP"].speedLimit
+    self.limit = speed_limit.resolver.speedLimitLast if speed_limit.assist.state in TAKEN_STATES else 0.
+    event = sm["selfdriveState"].alertType.startswith(("speedLimitActive/", "speedLimitChanged/"))
+    if event and (not self._event or self.limit != self._limit_shown):
+      self._until, self._limit_shown = now + TAKEN_S, self.limit
+    self._event = event
+    if self.limit <= 0.:
+      self._until = 0.
+
+  def new(self, now: float) -> bool:
+    return now < self._until
+
+  def is_limit(self, limit: float) -> bool:
+    return self.limit > 0. and abs(limit - self.limit) < 0.1
+
+
 class SpeedLimitAheadSign:
   """Never takes the screen down: any error turns the sign off (logged once)"""
   def __init__(self):
     self._broken = False
     self._upcoming = UpcomingLimit()
+    self._taken = TakenLimit()
+    self._glow_filter = FirstOrderFilter(0., 0.15, 1 / gui_app.target_fps)
     self._font = gui_app.font(FontWeight.BOLD)
     self._font_distance = gui_app.font(FontWeight.SEMI_BOLD)
     self._alpha_filter = FirstOrderFilter(0., 0.1, 1 / gui_app.target_fps)
@@ -91,17 +132,22 @@ class SpeedLimitAheadSign:
   def _update(self) -> None:
     sm = ui_state.sm
     self._upcoming.update(rl.get_frame_time(), sm["carState"].vEgo, sm["liveMapDataSP"] if sm.updated["liveMapDataSP"] else None)
+    self._taken.update(sm, time.monotonic())
 
   def _render(self, rect: rl.Rectangle, hidden: bool, draw_text) -> None:
     asking = ui_state.sm["selfdriveState"].alertType.startswith("speedLimitPreActive/")
     hidden = hidden and not asking
     limit, ahead = self._upcoming.limit, self._upcoming.valid
     show = ui_state.show_next_speed_limit and ahead
+    if self._taken.new(time.monotonic()) and not asking:
+      limit, show = self._taken.limit, True
+      ahead = ahead and abs(limit - self._upcoming.limit) < 0.1
     if asking:
       limit = ui_state.sm["longitudinalPlanSP"].speedLimit.resolver.speedLimitLast
       ahead = ahead and abs(limit - self._upcoming.limit) < 0.1
       show = limit > 0.
     alpha = self._alpha_filter.update(show and not hidden)
+    glow = self._glow_filter.update(show and self._taken.is_limit(limit) and not asking)
     if show:
       self._limit_text = str(round(limit * (CV.MS_TO_KPH if ui_state.is_metric else CV.MS_TO_MPH)))
       self._distance_text = format_distance(self._upcoming.distance, ui_state.is_metric) if ahead else ""
@@ -110,6 +156,8 @@ class SpeedLimitAheadSign:
 
     opacity = int(255 * 0.95 * alpha)
     center = rl.Vector2(rect.x + MARGIN + RADIUS, rect.y + MARGIN + RADIUS)
+    if glow > 1e-2:
+      draw_glow(center, RADIUS, int(opacity * glow))
     if ui_state.is_metric:
       rl.draw_circle_v(center, RADIUS, rl.Color(*RED, opacity))
       rl.draw_circle_v(center, RADIUS * 0.78, rl.Color(255, 255, 255, opacity))

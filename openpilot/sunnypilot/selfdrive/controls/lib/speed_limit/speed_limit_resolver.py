@@ -13,7 +13,8 @@ from openpilot.common.gps import get_gps_location_service
 from openpilot.common.params import Params
 from openpilot.common.realtime import DT_MDL
 from openpilot.sunnypilot import PARAMS_UPDATE_PERIOD, get_sanitize_int_param
-from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit import CONFIRM_SPEED_THRESHOLD, LIMIT_MAX_MAP_DATA_AGE, LIMIT_ADAPT_ACC
+from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit import CONFIRM_DROP, CONFIRM_SPEED_THRESHOLD, IMPLAUSIBLE_DROP, \
+                                                                          LIMIT_ADAPT_ACC, LIMIT_MAX_MAP_DATA_AGE, TOO_FAST, drop_kph
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.common import Mode, Policy, OffsetType
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.speed_limit_ahead import SpeedLimitAhead
 
@@ -77,6 +78,8 @@ class SpeedLimitResolver:
     self.confirm_raise = False
     self._announced = 0.
     self._raise_seen = False
+    self.confirm_drop = False  # a large step down has to be confirmed as well
+    self._map_limit = 0.  # the last plausible one
 
     self.speed_limit = 0.
     self.speed_limit_last = 0.
@@ -111,6 +114,23 @@ class SpeedLimitResolver:
     # the camera's limit can hide the map's for a while, or the map knows none
     self._raise_seen = self._announced > 0. and self.source == SpeedLimitSource.map and self.speed_limit > 0.
     self.confirm_raise = self._raise_seen and self.speed_limit > self._announced + 0.3
+
+  @property
+  def force_confirm(self) -> bool:
+    return self.confirm_raise or self.confirm_drop
+
+  def plausible(self, limit: float) -> bool:
+    """Limits go down in steps. The map can have the limit of the road next to or below this one"""
+    return drop_kph(self._map_limit, limit) < IMPLAUSIBLE_DROP or (self.v_ego - limit) * CV.MS_TO_KPH <= TOO_FAST
+
+  def _plausible_map_limits(self, current: float, next_limit: float) -> tuple[float, float]:
+    """An implausible one counts as unknown until the car is slow enough for it"""
+    if current > 0. and not self.plausible(current):
+      current = 0.
+    self._map_limit = current or self._map_limit
+    if next_limit > 0. and next_limit != self.ahead.limit and not self.plausible(next_limit):
+      next_limit = 0.
+    return current, next_limit
 
   def update_params(self):
     if self.frame % int(PARAMS_UPDATE_PERIOD / DT_MDL) == 0:
@@ -171,6 +191,7 @@ class SpeedLimitResolver:
 
     current = map_data.speedLimit if map_data.speedLimitValid else 0.
     next_limit = map_data.speedLimitAhead if map_data.speedLimitAheadValid else 0.
+    current, next_limit = self._plausible_map_limits(current, next_limit)
     limit, distance = self.ahead.update(self.v_ego, current, next_limit, map_data.speedLimitAheadDistance, map_updated,
                                         self._get_target_speed, sm['selfdriveState'].personality,
                                         self._needs_confirmation(sm['carState'].vCruiseCluster, next_limit))
@@ -183,7 +204,8 @@ class SpeedLimitResolver:
     set_speed = round(v_cruise_cluster_kph * CV.KPH_TO_MS * conv)
     threshold = CONFIRM_SPEED_THRESHOLD[self.is_metric]
     follows = set_speed == round(self.speed_limit_final_last * conv)
-    return not follows or set_speed < threshold or round(self._get_target_speed(next_limit) * conv) < threshold
+    return not follows or set_speed < threshold or round(self._get_target_speed(next_limit) * conv) < threshold or \
+      drop_kph(self.speed_limit_last, next_limit) >= CONFIRM_DROP
 
   def _get_target_speed(self, speed_limit: float) -> float:
     return min(speed_limit + self._get_speed_limit_offset(speed_limit), self.assist_max_speed)
@@ -199,7 +221,7 @@ class SpeedLimitResolver:
     speed_limit = map_data.speedLimit if map_data.speedLimitValid else 0.
     next_speed_limit = map_data.speedLimitAhead if map_data.speedLimitAheadValid else 0.
 
-    self._calculate_map_data_limits(sm, speed_limit, next_speed_limit)
+    self._calculate_map_data_limits(sm, *self._plausible_map_limits(speed_limit, next_speed_limit))
 
   def _calculate_map_data_limits(self, sm: messaging.SubMaster, speed_limit: float, next_speed_limit: float) -> None:
     gps_data = sm[self._gps_location_service]
@@ -254,6 +276,7 @@ class SpeedLimitResolver:
     self.speed_limit, self.distance, self.source = self._resolve_limit_sources(sm)
     self.speed_limit_offset = self._get_speed_limit_offset()
 
+    self.confirm_drop = self.speed_limit > 0. and drop_kph(self.speed_limit_last, self.speed_limit) >= CONFIRM_DROP
     self.update_speed_limit_states()
     self._update_confirm_raise()
 

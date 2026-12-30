@@ -76,3 +76,45 @@ def test_what_it_shows(mocker, toggle, asking, limit, expected):
   assert sign_module.rl.draw_circle_v.called == (expected is not None)
   if expected is not None:
     assert (sign._limit_text, sign._distance_text) == expected and draw_text.called == bool(expected[1])
+
+
+def taken_messages(state, limit, event="", source=2):
+  return {"selfdriveState": SimpleNamespace(alertType=event), "longitudinalPlanSP": SimpleNamespace(speedLimit=SimpleNamespace(
+    resolver=SimpleNamespace(speedLimitLast=limit, source=source), assist=SimpleNamespace(state=state), camera=SimpleNamespace(offerId=0)))}
+
+
+def test_a_limit_taken_over_is_new_for_a_few_seconds():
+  taken, State = sign_module.TakenLimit(), sign_module.State
+  taken.update(taken_messages(State.active, 20., "speedLimitActive/warning"), 100.)
+  assert taken.new(104.9) and taken.is_limit(20.) and not taken.is_limit(22.)
+  taken.update(taken_messages(State.active, 20., "speedLimitActive/warning"), 104.9)
+  assert not taken.new(105.1) and taken.is_limit(20.)  # the glow stays while the sign is there
+  taken.update(taken_messages(State.active, 25., "speedLimitActive/warning"), 106.)  # the next one during the event
+  assert taken.new(110.)
+  taken.update(taken_messages(State.inactive, 25.), 107.)  # the driver chose another speed
+  assert not taken.new(107.) and not taken.is_limit(25.)
+
+
+@pytest.mark.parametrize("state,glows", [("active", True), ("adapting", True), ("preActive", False), ("inactive", False)])
+def test_the_glow(mocker, state, glows):
+  mocker.patch.object(sign_module.gui_app, "font", return_value=None)
+  mocker.patch.object(sign_module, "measure_text_cached", return_value=SimpleNamespace(x=10, y=10))
+  for name in ("draw_circle_v", "draw_text_ex", "draw_triangle_fan"):
+    mocker.patch.object(sign_module.rl, name)
+  glow = mocker.patch.object(sign_module, "draw_glow")
+  mocker.patch.object(sign_module.time, "monotonic", return_value=100.)
+  sm = taken_messages(getattr(sign_module.State, state), 100 / 3.6, "speedLimitActive/warning" if glows else "")
+  mocker.patch.object(sign_module, "ui_state", SimpleNamespace(is_metric=True, show_next_speed_limit=False, sm=sm, tsr_mode=0, speed_limit_mode=3))
+  sign = sign_module.SpeedLimitAheadSign()
+  sign._taken.update(sm, 100.)
+  for _ in range(30):
+    sign.render(sign_module.rl.Rectangle(60, 0, 476, 240), False, mocker.Mock())
+  assert not sign._broken and glow.called == glows and (sign._limit_text == "100") == glows
+
+
+def test_the_sign_replaces_the_text(mocker):
+  from openpilot.selfdrive.ui.mici.onroad import alert_renderer
+  mocker.patch.object(alert_renderer, "ui_state", SimpleNamespace(sm=taken_messages(0, 0., "speedLimitChanged/warning")))
+  for event, text in (("speedLimitChanged/warning", False), ("speedLimitActive/warning", False), ("speedLimitPreActive/warning", True)):
+    mocker.patch.object(alert_renderer, "get_alert", return_value=SimpleNamespace(alert_type=event))
+    assert (alert_renderer.get_shown_alert() is not None) == text

@@ -20,10 +20,11 @@ All of them are off by default.
 | **Assist Max Speed** | Speed Limit Assist never raises the set speed above this speed. | Speed Limit Assist |
 | **Predictive Speed Limits** | Speed Limit Assist acts before the sign instead of behind it, using map data. How early depends on the driving personality. | Speed Limit Assist |
 | **Show Next Speed Limit** | A sign with the next speed limit and the distance to it. | comma four |
-| **Standstill Brake Alert** | Asks you to press the brake 1.5 seconds after the car stopped, for ACC with Follow to Stop. It does not hold the car. | MQB, PQ (to be tested), openpilot longitudinal |
+| **Standstill Brake Alert** | Asks you to press the brake while the car is coming to a stop, for ACC with Follow to Stop. It does not hold the car. Resume is refused until the car rolls or you press the gas, because the ACC would fault. | MQB, PQ (to be tested), openpilot longitudinal |
 
 ### Always active
 * **Speed Limit Assist** changes the speed by itself from 70 km/h, sunnypilot does from 80 km/h. Below that, and when the set speed isn't the speed limit, it still asks. 50 mph is unchanged.
+* **Large steps down from the map:** limits go down in steps. At 50 km/h or more in one step Speed Limit Assist always asks. At 60 km/h or more the map's limit is ignored until the car is at most 40 km/h faster than it.
 * **Relaxed** follows at 1.75 s, further back than Standard.
 * On MQB cars every distance button cycles through the driving personalities, not only one of them.
 
@@ -42,6 +43,7 @@ It doesn't stop every request to comma: the pairing status, notifications and GP
 ### comma four
 * **All settings:** the settings of the sunnylink app on the device itself, only while the car is off.
 * **Confirming a speed limit:** "confirm with" next to the arrow, together with the speed limit sign.
+* **A speed limit in use** is shown with a green glow, instead of the texts "Set speed changed" and "Auto adjusting to speed limit". The sound stays.
 * **Screen saver:** shows your own logo from `/data/screensaver.png`, if there is one.
 
 The panda safety code is unchanged.

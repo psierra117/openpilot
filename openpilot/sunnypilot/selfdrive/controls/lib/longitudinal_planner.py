@@ -77,7 +77,7 @@ class LongitudinalPlannerSP:
     has_speed_limit = self.resolver.speed_limit_valid or self.resolver.speed_limit_last_valid
     self.sla.update(long_enabled, long_override, v_ego, a_ego, v_cruise_cluster, self.resolver.speed_limit,
                     self.resolver.speed_limit_final_last, has_speed_limit, self.resolver.distance, self.events_sp,
-                    self.resolver.confirm_raise)
+                    self.resolver.force_confirm)
 
     targets = {
       LongitudinalPlanSource.cruise: (v_cruise, a_ego),

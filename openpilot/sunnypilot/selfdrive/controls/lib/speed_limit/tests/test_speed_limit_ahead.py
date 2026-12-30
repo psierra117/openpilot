@@ -5,6 +5,7 @@ from openpilot.common.constants import CV
 from openpilot.common.params import Params
 from openpilot.common.realtime import DT_MDL
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.speed_limit_ahead import SpeedLimitAhead, SpeedLimitBrake
+from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit import CONFIRM_DROP, drop_kph
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.speed_limit_resolver import SpeedLimitResolver
 
 Personality = log.LongitudinalPersonality
@@ -170,3 +171,25 @@ def test_needs_confirmation(set_speed, current, upcoming, ask):
   resolver = SpeedLimitResolver()
   resolver.speed_limit_final_last = current * KPH
   assert resolver._needs_confirmation(set_speed, upcoming * KPH) == ask
+
+
+@pytest.mark.parametrize("before,limit,v_ego,counts,asks", [
+  (120, 30, 120, False, False), (120, 60, 120, False, False), (145, 60, 130, False, False),
+  (120, 30, 60, True, True),  # really slow: a ramp
+  (100, 50, 100, True, True), (120, 70, 120, True, True), (145, 80, 145, True, True),
+  (120, 100, 120, True, False), (120, 80, 120, True, False), (50, 100, 50, True, False), (0, 30, 100, True, False),
+])
+def test_large_steps_down(before, limit, v_ego, counts, asks):
+  resolver = SpeedLimitResolver()
+  resolver.v_ego = v_ego / 3.6
+  resolver._plausible_map_limits(before / 3.6, 0.)
+  assert resolver._plausible_map_limits(before / 3.6, limit / 3.6)[1] == (limit / 3.6 if counts else 0.)
+  assert resolver._plausible_map_limits(limit / 3.6, 0.)[0] == (limit / 3.6 if counts else 0.)
+  assert (drop_kph(before / 3.6, limit / 3.6) >= CONFIRM_DROP) == (asks or not counts)
+
+
+def test_the_steps_in_between_count():
+  resolver = SpeedLimitResolver()
+  for limit, v_ego in ((120, 120), (100, 118), (80, 110), (60, 105)):
+    resolver.v_ego = v_ego / 3.6
+    assert resolver._plausible_map_limits(limit / 3.6, 0.)[0] > 0.

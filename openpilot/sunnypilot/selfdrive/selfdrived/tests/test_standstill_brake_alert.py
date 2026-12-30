@@ -2,55 +2,61 @@ from types import SimpleNamespace
 
 import pytest
 
-from openpilot.cereal import custom, log
+from opendbc.car import structs
+from openpilot.cereal import custom, log, messaging
+from openpilot.selfdrive.selfdrived.alertmanager import AlertManager
 from openpilot.selfdrive.selfdrived.events import ET, Events
+from openpilot.selfdrive.selfdrived.selfdrived import SelfdriveD
 from openpilot.selfdrive.selfdrived.state import StateMachine
-from openpilot.sunnypilot.selfdrive.selfdrived.events import EVENTS_SP
-from openpilot.sunnypilot.selfdrive.selfdrived.standstill_brake_alert import StandstillBrakeAlert
+from openpilot.sunnypilot.selfdrive.selfdrived.events import EVENTS_SP, EventsSP
+from openpilot.sunnypilot.selfdrive.selfdrived.standstill_brake_alert import press_brake, resume_blocked
 
 EventName = log.OnroadEvent.EventName
-State = log.SelfdriveState.OpenpilotState
 
 
 def car(**kwargs):
-  return SimpleNamespace(**{'standstill': True, 'brakePressed': False, 'gasPressed': False, 'parkingBrake': False, **kwargs})
+  return SimpleNamespace(**{'standstill': False, 'vEgo': 0.3, 'brakePressed': False, 'gasPressed': False, 'parkingBrake': False, **kwargs})
 
 
-def run(alert, seconds, engaged=True, **kwargs):
-  return [alert.update(car(**kwargs), engaged) for _ in range(round(seconds * 100))]
+def long_control(state):
+  """A real message, as in selfdrived"""
+  msg = messaging.new_message('controlsState')
+  msg.controlsState.longControlState = state
+  return msg.as_reader().controlsState.longControlState
 
 
-def test_after_one_and_a_half_seconds():
-  out = run(StandstillBrakeAlert(), 3.0)
-  assert out.index(True) == 149 and all(out[149:])
+@pytest.mark.parametrize("state,kwargs,expected", [
+  ('stopping', {}, True), ('stopping', {'standstill': True, 'vEgo': 0.}, True), ('pid', {'standstill': True}, True),
+  ('pid', {}, False),  # creeping behind another car
+  ('stopping', {'vEgo': 5.}, False),
+  *(('stopping', {'standstill': True, pedal: True}, False) for pedal in ('brakePressed', 'gasPressed', 'parkingBrake')),
+])
+def test_while_stopping(state, kwargs, expected):
+  assert press_brake(car(**kwargs), True, long_control(state)) == expected
+  assert not press_brake(car(**kwargs), False, long_control(state))
 
 
-@pytest.mark.parametrize("kwargs", [{'brakePressed': True}, {'gasPressed': True}, {'parkingBrake': True}, {'standstill': False}, {'engaged': False}])
-def test_ends_and_starts_over(kwargs):
-  alert = StandstillBrakeAlert()
-  assert run(alert, 2.0)[-1]
-  assert not any(run(alert, 5.0, **kwargs))
-  assert not any(run(alert, 1.4))
+def test_resume_only_when_moving_or_with_gas():
+  assert resume_blocked(car(standstill=True)) and resume_blocked(car(standstill=True, brakePressed=True))
+  assert not resume_blocked(car()) and not resume_blocked(car(standstill=True, gasPressed=True))
+
+
+@pytest.mark.parametrize("standstill,gas,toggle,engages", [(True, False, True, False), (True, True, True, True), (False, False, True, True),
+                                                             (True, False, False, True)])
+def test_selfdrived_refuses_and_says_why(mocker, standstill, gas, toggle, engages):
+  """selfdrived's own functions, with everything around them replaced"""
+  CS = structs.CarState(standstill=standstill, gasPressed=gas, canValid=True, brakePressed=standstill and not gas)
+  sd = mocker.MagicMock()
+  sd.enabled, sd.events, sd.events_sp, sd.state_machine, sd.AM = False, Events(), EventsSP(), StateMachine(), AlertManager()
+  sd.standstill_brake_alert_enabled, sd.resume_blocked, sd.personality = toggle, False, 1
+  sd.sm.frame = 100
+  sd.events.add(EventName.buttonEnable)
+  SelfdriveD.update_standstill(sd, CS)
+  sd.enabled, sd.active = sd.state_machine.update(sd.events)
+  assert sd.enabled == engages
+  SelfdriveD.update_alerts(sd, CS)
+  assert (sd.AM.current_alert.alert_type == "standstillResumeBlocked/noEntry") == (not engages)
 
 
 def test_only_shown_while_engaged():
   assert list(EVENTS_SP[custom.OnroadEventSP.EventName.standstillPressBrake]) == [ET.WARNING]
-
-
-def test_resume_with_the_brake_held_waits_for_the_brake():
-  # what the driver does after the alert: brake (disengages), press resume with the brake held, let go of the brake
-  sm = StateMachine()
-
-  def step(*names):
-    events = Events()
-    for name in names:
-      events.add(name)
-    return sm.update(events)
-
-  sm.state = State.enabled
-  assert step(EventName.pedalPressed, EventName.preEnableStandstill) == (False, False)
-  assert step(EventName.preEnableStandstill) == (False, False)
-  assert step() == (False, False)  # letting go of the brake alone never re-engages
-  assert step(EventName.buttonEnable, EventName.preEnableStandstill) == (True, False)
-  assert step(EventName.preEnableStandstill) == (True, False)
-  assert step() == (True, True)

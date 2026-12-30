@@ -32,7 +32,8 @@ from openpilot.sunnypilot.selfdrive.car.car_specific import CarSpecificEventsSP
 from openpilot.sunnypilot.selfdrive.car.intelligent_cruise_button_management.controller import IntelligentCruiseButtonManagement
 from openpilot.sunnypilot.selfdrive.car.vag_stalk import distance_button_released, separate_distance_buttons_enabled, step_personality, vag_stalk_enabled
 from openpilot.sunnypilot.selfdrive.selfdrived.button_state_tracker import ButtonStateTracker
-from openpilot.sunnypilot.selfdrive.selfdrived.standstill_brake_alert import StandstillBrakeAlert, standstill_brake_alert_enabled
+from openpilot.sunnypilot.selfdrive.selfdrived.standstill_brake_alert import press_brake, resume_blocked, resume_blocked_alert, \
+                                                                                standstill_brake_alert_enabled
 from openpilot.sunnypilot.selfdrive.selfdrived.events import EventsSP
 
 REPLAY = "REPLAY" in os.environ
@@ -191,7 +192,7 @@ class SelfdriveD:
 
     self.button_state_tracker = ButtonStateTracker()
 
-    self.standstill_brake_alert = StandstillBrakeAlert()
+    self.resume_blocked = False
     self.standstill_brake_alert_enabled = standstill_brake_alert_enabled(self.CP, self.params)
     self.vag_stalk_enabled = vag_stalk_enabled(self.CP, self.params)
     self.separate_distance_buttons = separate_distance_buttons_enabled(self.CP, self.params)
@@ -201,6 +202,7 @@ class SelfdriveD:
 
     self.events.clear()
     self.events_sp.clear()
+    self.resume_blocked = False
 
     if self.sm['controlsState'].lateralControlState.which() == 'debugState':
       self.events.add(EventName.joystickDebug)
@@ -299,9 +301,7 @@ class SelfdriveD:
       car_events_sp = self.car_events_sp.update(CS, self.events).to_msg()
       self.events_sp.add_from_msg(car_events_sp)
 
-      engaged = self.enabled and self.CP.openpilotLongitudinalControl
-      if self.standstill_brake_alert.update(CS, engaged) and self.standstill_brake_alert_enabled:
-        self.events_sp.add(custom.OnroadEventSP.EventName.standstillPressBrake)
+      self.update_standstill(CS)
 
       if self.CP.notCar:
         # wait for everything to init first
@@ -603,6 +603,15 @@ class SelfdriveD:
 
     return CS
 
+  def update_standstill(self, CS):
+    if not self.standstill_brake_alert_enabled:  # only with openpilot longitudinal
+      return
+    if press_brake(CS, self.enabled, self.sm['controlsState'].longControlState):
+      self.events_sp.add(custom.OnroadEventSP.EventName.standstillPressBrake)
+    if not self.enabled and self.events.has(EventName.buttonEnable) and resume_blocked(CS):
+      self.events.remove(EventName.buttonEnable)
+      self.resume_blocked = True
+
   def update_alerts(self, CS):
     clear_event_types = set()
     if ET.WARNING not in self.state_machine.current_alert_types:
@@ -616,6 +625,10 @@ class SelfdriveD:
 
     alerts = self.events.create_alerts(self.state_machine.current_alert_types, callback_args)
     alerts_sp = self.events_sp.create_alerts(self.state_machine.current_alert_types, callback_args)
+
+    if self.resume_blocked:
+      clear_event_types.discard(ET.NO_ENTRY)
+      alerts_sp.append(resume_blocked_alert())
 
     self.AM.add_many(self.sm.frame, alerts + alerts_sp)
     self.AM.process_alerts(self.sm.frame, clear_event_types)
