@@ -59,7 +59,7 @@ def speed_limit_pre_active_alert(CP: car.CarParams, CS: car.CarState, sm: messag
     alert_1_str = f"Speed Limit Assist: set to {pcm_long_required_max_set_speed_conv} {speed_unit} to engage"
   else:
     if IS_MICI:
-      # the screen shows the button to press as an arrow next to it
+      # the screen shows the button to press next to it
       if set_speed_conv != speed_limit_final_last_conv:
         alert_1_str = "Confirm with"
     else:

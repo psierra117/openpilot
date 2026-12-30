@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Makes the area file from OpenStreetMap (© OpenStreetMap contributors, ODbL). Run it on a computer:
+Makes the area file from OpenStreetMap (© OpenStreetMap contributors, ODbL). The device does it itself (update_areas.py). By hand:
   python openpilot/sunnypilot/secure_areas/build_areas.py areas.npz --box 45.7 5.8 55.2 17.3
 Outside the box no video is recorded, it has to contain every place you drive to. The default is Germany, Austria and Switzerland.
 """
@@ -10,6 +10,7 @@ import math
 import time
 import urllib.parse
 import urllib.request
+from http.client import HTTPException
 
 import numpy as np
 
@@ -17,6 +18,8 @@ URL = "https://overpass-api.de/api/interpreter"
 MILITARY = "^(barracks|base|airfield|naval_base|range|training_area|ammunition|depot|storage|office)$"
 FILTERS = ('["landuse"="military"]', f'["military"~"{MILITARY}"]', '["aeroway"="aerodrome"]')
 TILE = 3.5  # degrees
+DEFAULT_BOX = (45.7, 5.8, 55.2, 17.3)
+RETRY_S = (10, 30, 60, 120)
 
 
 def wanted(tags: dict) -> bool:
@@ -47,46 +50,61 @@ def rings(element: dict) -> list[list[tuple[float, float]]]:
   return [ring for ring in done if len(ring) > 2]
 
 
-def fetch(box) -> list[dict]:
+def fetch(box, say) -> list[dict]:
   area = "({},{},{},{})".format(*box)
   query = "[out:json][timeout:120];(" + "".join(f"way{f}{area};relation{f}{area};" for f in FILTERS) + ");out geom;"
-  for attempt in range(4):
+  for wait in (*RETRY_S, None):
     try:
       request = urllib.request.Request(URL, urllib.parse.urlencode({"data": query}).encode(), {"User-Agent": "osm-area-export"})
       with urllib.request.urlopen(request, timeout=150) as response:
         answer = json.load(response)
       if "remark" in answer:  # it ran out of time or memory: incomplete
         raise OSError(answer["remark"])
+      if not answer.get("osm3s", {}).get("timestamp_osm_base"):
+        raise OSError("no data on the server")
       return answer["elements"]
-    except OSError as e:
-      print(f"  again: {e}")
-      time.sleep(5 * (attempt + 1))
-  raise SystemExit("OpenStreetMap doesn't answer, nothing was written")
+    except (OSError, ValueError, HTTPException) as e:
+      if wait is None:
+        raise OSError(f"OpenStreetMap doesn't answer: {e}") from e
+      say(f"  again: {e}")
+      time.sleep(wait)
+  raise AssertionError
+
+
+def tiles(box) -> list[list[float]]:
+  south, west, north, east = box
+  return [[round(float(x), 4) for x in (lat, lon, min(lat + TILE, north), min(lon + TILE, east))]
+          for lat in np.arange(south, north, TILE) for lon in np.arange(west, east, TILE)]
+
+
+def build(box, say=lambda text: None) -> tuple[np.ndarray, np.ndarray, list[str]]:
+  """The points and starts for the area file, and the elements without an outline. Raises OSError if OpenStreetMap doesn't answer"""
+  outlines, lost, seen = [], [], set()
+  for tile in tiles(box):
+    elements = fetch(tile, say)
+    for e in elements:
+      key = (e["type"], e["id"])
+      if key in seen or not wanted(e.get("tags", {})):
+        continue
+      seen.add(key)
+      found = rings(e)
+      outlines += found
+      if not found:
+        lost.append(f"{e['type']}/{e['id']} {e.get('tags', {}).get('name', '')}")
+    say(f"{tile}: {len(elements)}, together {len(seen)}")
+  starts = np.cumsum([0] + [len(r) for r in outlines[:-1]])
+  return np.array([p for r in outlines for p in r]), starts, lost
 
 
 def main() -> None:
   parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
   parser.add_argument("output")
-  parser.add_argument("--box", nargs=4, type=float, default=(45.7, 5.8, 55.2, 17.3), metavar=("SOUTH", "WEST", "NORTH", "EAST"))
+  parser.add_argument("--box", nargs=4, type=float, default=DEFAULT_BOX, metavar=("SOUTH", "WEST", "NORTH", "EAST"))
   args = parser.parse_args()
-  south, west, north, east = args.box
-  elements = {}
-  for lat in np.arange(south, north, TILE):
-    for lon in np.arange(west, east, TILE):
-      tile = [round(float(x), 4) for x in (lat, lon, min(lat + TILE, north), min(lon + TILE, east))]
-      found = fetch(tile)
-      elements.update({(e["type"], e["id"]): e for e in found if wanted(e.get("tags", {}))})
-      print(f"{tile}: {len(found)}, together {len(elements)}")
-  outlines, lost = [], []
-  for e in elements.values():
-    found = rings(e)
-    outlines += found
-    if not found:
-      lost.append(f"{e['type']}/{e['id']} {e['tags'].get('name', '')}")
+  points, starts, lost = build(args.box, print)
   print(f"without an outline, left out: {len(lost)}", *lost, sep="\n  ")
-  starts = np.cumsum([0] + [len(r) for r in outlines[:-1]])
-  np.savez_compressed(args.output, points=np.array([p for r in outlines for p in r]), starts=starts, box=np.array(args.box))
-  print(f"{len(outlines)} areas written to {args.output}")
+  np.savez_compressed(args.output, points=points, starts=starts, box=np.array(args.box))
+  print(f"{len(starts)} areas written to {args.output}")
 
 
 if __name__ == "__main__":

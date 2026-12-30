@@ -15,12 +15,22 @@ All of them are off by default.
 | Setting | What it does | Available on |
 |---|---|---|
 | **Speed Lock (Experimental)** | Hold the gas for 3 seconds and let go to keep that speed. Overrides the driving model's gentle slowing when no car is ahead. 40 to 112 km/h (25 to 70 mph). | openpilot longitudinal |
-| **MQB Stock ACC Buttons** | The ACC buttons work like the original ACC: large and small steps, preselecting a speed, RESUME and SET. While Speed Limit Assist asks about a limit, RESUME takes it, higher or lower. For 2 seconds after it changed the set speed RESUME adds no step. + and then - within 2 seconds brakes firmer (1.0 instead of 0.5 m/s²) down to the set speed. After a higher limit or +/RESUME the car speeds up with up to 0.5 (Relaxed), 0.8 (Standard) or 1.1 m/s² (Aggressive) when the road is clear, also where the driving model would hesitate. | MQB, openpilot longitudinal |
+| **MQB Stock ACC Buttons** | The ACC buttons work like the original ACC: large and small steps, preselecting a speed, RESUME and SET. While Speed Limit Assist asks about a limit, only RESUME takes it, higher or lower. +, - and SET change the speed instead and decline the limit. For 2 seconds after it changed the set speed RESUME adds no step. + and then - within 2 seconds brakes firmer (1.0 instead of 0.5 m/s²) down to the set speed. After a higher limit or +/RESUME the car speeds up with up to 0.5 (Relaxed), 0.8 (Standard) or 1.1 m/s² (Aggressive) when the road is clear, also where the driving model would hesitate. | MQB, openpilot longitudinal |
 | **Separate Distance +/- Buttons** | For cars with two distance buttons: + follows further back, - closer. When off, any distance button cycles through the driving personalities. | MQB, with the setting above |
 | **Assist Max Speed** | Speed Limit Assist never raises the set speed above this speed. | Speed Limit Assist |
 | **Predictive Speed Limits** | Speed Limit Assist acts before the sign instead of behind it, using map data. How early depends on the driving personality. With MQB Stock ACC Buttons, RESUME takes the next limit before that: a lower one from 10 seconds before the gentle braking (0.5 m/s²) to the sign has to start, a higher one from 10 seconds before its sign. The car speeds up from at most 1.5 seconds before the sign, and reaches the higher speed 50 m behind it or later. | Speed Limit Assist |
 | **Show Next Speed Limit** | A sign with the next speed limit and the distance to it. | comma four |
 | **Standstill Brake Alert** | Asks you to press the brake while the car is coming to a stop, for ACC with Follow to Stop. It does not hold the car. Resume is refused until the car rolls or you press the gas, because the ACC would fault. | MQB, PQ (to be tested), openpilot longitudinal |
+
+### Recommended setup
+To get speed limits that you accept with RESUME, on a Volkswagen Group car on the MQB platform:
+1. openpilot controls gas and brake. Depending on the car that needs Alpha Longitudinal.
+2. **MQB Stock ACC Buttons** on.
+3. **Speed Limit** set to Assist.
+4. sunnypilot's maps downloaded for your country.
+5. **Predictive Speed Limits** on, to take limits before their sign.
+
+Other brands don't get the MQB settings and confirm limits as in sunnypilot. The other settings work there too, but this fork hasn't been driven on any of them.
 
 ### Always active
 * **Speed Limit Assist** changes the speed by itself from 70 km/h, sunnypilot does from 80 km/h. Below that, and when the set speed isn't the speed limit, it still asks. 50 mph is unchanged.
@@ -38,11 +48,13 @@ It doesn't stop every request to comma: the pairing status, notifications and GP
 * Every start and stop of the video also starts a new recording. A second or two are missing in the log then.
 * Until GPS works, the position where the last drive ended counts, and how far the car has driven since. If that was within about 1 km of such an area, video waits for GPS, which can take more than a minute. If the car was moved without the device, it can record there until GPS works.
 * The areas come from [OpenStreetMap](https://www.openstreetmap.org/copyright) and can be incomplete. It's a help, not a guarantee: the rules of the site apply.
-* This repository doesn't contain the area file. Make it on a computer with `python openpilot/sunnypilot/secure_areas/build_areas.py areas.npz --box SOUTH WEST NORTH EAST` and copy it to `/data/secure_areas/areas.npz`. Without the file, and outside its box, no video is recorded.
+* This repository doesn't contain the areas. While the car is off and the device is online, it downloads them from OpenStreetMap for the country chosen for sunnypilot's maps: the first time, after choosing another country or updating the maps, and every 30 days. Germany, Austria and Switzerland come together, other countries with about 50 km around them. Outside, and without the areas, no video is recorded.
+* OpenStreetMap gets the box around the country, not the position. On a metered connection only the first download is made.
+* By hand: `python openpilot/sunnypilot/secure_areas/build_areas.py areas.npz --box SOUTH WEST NORTH EAST` on a computer, then copy the file to `/data/secure_areas/areas.npz`. A box that contains the chosen country is kept for updates.
 
 ### comma four
 * **All settings:** the settings of the sunnylink app on the device itself, only while the car is off.
-* **Confirming a speed limit:** "confirm with" next to the arrow, together with the speed limit sign.
+* **Confirming a speed limit:** "confirm with" next to the arrow, together with the speed limit sign. With MQB Stock ACC Buttons "RES" instead of the arrow.
 * **A speed limit in use** is shown with a glow, instead of the texts "Set speed changed" and "Auto adjusting to speed limit". The sound stays. Green: at most 3 % too fast. Yellow: still slowing down. Red, with a sound: brake yourself, the car won't be slow enough at the sign or is still more than 10 % too fast behind it.
 * **"RES" on the next speed limit:** RESUME takes it now.
 * **Screen saver:** shows your own logo from `/data/screensaver.png`, if there is one.

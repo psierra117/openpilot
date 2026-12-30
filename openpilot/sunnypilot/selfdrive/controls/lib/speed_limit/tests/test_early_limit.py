@@ -416,3 +416,20 @@ def test_what_ends_the_firm_braking(monkeypatch):
   d.gas = False
   d.run(0.1)
   assert not d.planner.firm_brake.active
+
+
+@pytest.mark.parametrize("button,expected", [(RES, 50), (PLUS, 70), (MINUS, 50), (SET, 59)])
+@pytest.mark.parametrize("limit", [30, 50])
+def test_only_resume_takes_the_limit(monkeypatch, button, expected, limit):
+  d = Drive(monkeypatch, kph=60, current=60, upcoming=limit, sign=200.)
+  while d.planner.sla.state != State.preActive:
+    d.step()
+  d.run(0.5)
+  assert d.set_speed == 60
+  d.press(button)
+  d.run(0.5)
+  taken = button == RES or (button == MINUS and limit == 50)  # the driver's step is just the limit
+  assert d.set_speed == (limit if button == RES else expected)
+  assert d.planner.sla.state == (State.active if taken else State.inactive)
+  d.run(10.)
+  assert d.set_speed == (limit if button == RES else expected) and d.planner.sla.state != State.preActive

@@ -203,6 +203,7 @@ procs += [
   PythonProcess("modeld_warmup", "openpilot.sunnypilot.modeld_v2.warmup", only_offroad),
 
   PythonProcess("secure_areasd", "openpilot.sunnypilot.secure_areas.secure_areasd", and_(only_onroad, pause_video_secure_areas)),
+  PythonProcess("secure_areas_updater", "openpilot.sunnypilot.secure_areas.update_areas", and_(only_offroad, pause_video_secure_areas), enabled=not PC),
 
   # Backup
   PythonProcess("backup_manager", "openpilot.sunnypilot.sunnylink.backups.manager", and_(only_offroad, sunnylink_ready_shim)),

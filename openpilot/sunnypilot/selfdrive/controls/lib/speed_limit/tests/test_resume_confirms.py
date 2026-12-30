@@ -39,12 +39,26 @@ class Drive:
 
 @pytest.mark.parametrize("vag,button,limit,taken", [
   (True, B.resumeCruise, 50, True), (True, B.resumeCruise, 100, True), (True, B.accelCruise, 50, False), (True, B.setCruise, 100, False),
-  (True, B.decelCruise, 50, True), (False, B.resumeCruise, 50, False), (False, B.resumeCruise, 100, True)])
+  (True, B.decelCruise, 50, False),
+  (True, B.setCruise, 50, False), (True, B.accelCruise, 100, False), (False, B.resumeCruise, 50, False), (False, B.resumeCruise, 100, True),
+  (False, B.decelCruise, 50, True), (False, B.accelCruise, 100, True)])
 def test_answer(monkeypatch, vag, button, limit, taken):
   d = Drive(monkeypatch, vag)
   assert d.run(2., limit) == State.preActive
   d.release(button)
   assert d.run(0.2, limit) == (State.active if taken else State.preActive)
+
+
+@pytest.mark.parametrize("vag,state", [(True, State.inactive), (False, State.preActive)])
+def test_another_speed_declines(monkeypatch, vag, state):
+  d = Drive(monkeypatch, vag, set_kph=100)
+  assert d.run(2., 70) == State.preActive
+  d.set_kph = 90
+  assert d.run(0.1, 70) == state
+  if vag:
+    d.release(B.resumeCruise)
+    assert d.run(8., 70) == State.inactive  # not asked again
+    assert d.run(0.1, 80) == State.preActive  # the next one
 
 
 @pytest.mark.parametrize("limit", [50, 100])

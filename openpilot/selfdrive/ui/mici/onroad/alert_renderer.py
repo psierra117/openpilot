@@ -14,15 +14,16 @@ from openpilot.system.ui.lib.text_measure import measure_text_cached
 from openpilot.system.ui.widgets import Widget
 from openpilot.system.ui.widgets.label import UnifiedLabel
 
-from openpilot.selfdrive.ui.sunnypilot.onroad.speed_limit import SpeedLimitAlertRenderer
+from openpilot.selfdrive.ui.sunnypilot.onroad.speed_limit import SpeedLimitAlertRenderer, draw_resume_button
 
 AlertStatus = log.SelfdriveState.AlertStatus
 
 ALERT_MARGIN = 20
 ALERT_TITLE_LETTER_SPACING = -0.02
 ALERT_TITLE_MIN_FONT = 64
-SPEED_LIMIT_CONFIRM_FONT = 36  # "confirm with", in two lines next to its arrow
+SPEED_LIMIT_CONFIRM_FONT = 36  # "confirm with", in two lines next to its arrow or button
 SPEED_LIMIT_CONFIRM_WIDTH = 145
+SPEED_LIMIT_BUTTON_GAP = 12
 
 ALERT_FONT_SMALL = 66 - 50
 ALERT_FONT_BIG = 88 - 40
@@ -172,10 +173,12 @@ class AlertRenderer(Widget, SpeedLimitAlertRenderer):
 
     text_y = self._alert_y_filter.x
     if event_name == 'speedLimitPreActive' and txt_icon is not None:
-      # next to the arrow: the sign with the limit is on the left
+      # next to the arrow or button: the sign with the limit is on the left
       text_width = SPEED_LIMIT_CONFIRM_WIDTH
       text_x = self._rect.x + self._rect.width - icon_margin_x - txt_icon.width - 6 - text_width
       text_y += 20
+      if txt_icon is self.resume_button:
+        text_x -= SPEED_LIMIT_BUTTON_GAP
 
     text_rect = rl.Rectangle(
       text_x,
@@ -236,6 +239,12 @@ class AlertRenderer(Widget, SpeedLimitAlertRenderer):
       icon_alpha = alert_layout.icon.alpha
     else:
       icon_alpha = int(min(self._turn_signal_alpha_filter.x, 255))
+
+    if alert_layout.icon.texture is self.resume_button:
+      width, height = alert_layout.icon.texture.width, alert_layout.icon.texture.height
+      center = rl.Vector2(pos_x + width / 2, self._rect.y + alert_layout.icon.margin_y + height / 2 - 10)
+      draw_resume_button(center, width, icon_alpha * self._alpha_filter.x)
+      return
 
     rl.draw_texture_ex(alert_layout.icon.texture, rl.Vector2(pos_x, self._rect.y + alert_layout.icon.margin_y), 0.0, 1.0,
                        rl.Color(255, 255, 255, int(icon_alpha * self._alpha_filter.x)))

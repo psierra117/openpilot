@@ -36,7 +36,8 @@ sections:
     widget: toggle
     title: No Video at Military Sites & Airports
     description: Records no video there, from no camera. The log is still written. Without GPS the last known
-      position counts. If it was close to such a place, video waits for GPS. Needs the area file, without it no video is recorded at all.
+      position counts. If it was close to such a place, video waits for GPS. The areas
+      are downloaded while the car is off, for the country chosen for the maps. Without them, and in other countries, no video is recorded.
   - key: OnroadUploads
     widget: toggle
     title: Onroad Uploads
