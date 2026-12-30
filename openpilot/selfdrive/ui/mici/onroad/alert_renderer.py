@@ -21,6 +21,8 @@ AlertStatus = log.SelfdriveState.AlertStatus
 ALERT_MARGIN = 20
 ALERT_TITLE_LETTER_SPACING = -0.02
 ALERT_TITLE_MIN_FONT = 64
+SPEED_LIMIT_CONFIRM_FONT = 36  # "confirm with", in two lines next to its arrow
+SPEED_LIMIT_CONFIRM_WIDTH = 145
 
 ALERT_FONT_SMALL = 66 - 50
 ALERT_FONT_BIG = 88 - 40
@@ -156,9 +158,16 @@ class AlertRenderer(Widget, SpeedLimitAlertRenderer):
       text_x = self._rect.x + ALERT_MARGIN
       text_width = self._rect.width - ALERT_MARGIN - self._txt_turn_signal_right.width
 
+    text_y = self._alert_y_filter.x
+    if event_name == 'speedLimitPreActive' and txt_icon is not None:
+      # next to the arrow: the sign with the limit is on the left
+      text_width = SPEED_LIMIT_CONFIRM_WIDTH
+      text_x = self._rect.x + self._rect.width - icon_margin_x - txt_icon.width - 6 - text_width
+      text_y += 20
+
     text_rect = rl.Rectangle(
       text_x,
-      self._alert_y_filter.x,
+      text_y,
       text_width,
       self._rect.height,
     )
@@ -264,6 +273,10 @@ class AlertRenderer(Widget, SpeedLimitAlertRenderer):
     if icon_side is not None:
       font_size -= 10
 
+    confirm_speed_limit = alert.alert_type.startswith('speedLimitPreActive/')
+    if confirm_speed_limit:
+      font_size = SPEED_LIMIT_CONFIRM_FONT
+
     # keep one-line titles on one line next to the confidence ball
     if '\n' not in alert_text1 and ' ' in alert_text1:
       font = gui_app.font(FontWeight.DISPLAY)
@@ -283,7 +296,7 @@ class AlertRenderer(Widget, SpeedLimitAlertRenderer):
     self._alert_text1_label.set_text(alert_text1)
     self._alert_text1_label.set_text_color(color)
     self._alert_text1_label.set_font_size(font_size)
-    self._alert_text1_label.set_alignment(TextAlignment.LEFT if icon_side != 'left' else TextAlignment.RIGHT)
+    self._alert_text1_label.set_alignment(TextAlignment.LEFT if icon_side != 'left' and not confirm_speed_limit else TextAlignment.RIGHT)
     self._alert_text1_label.render(text_rect1)
 
     alert_text2 = alert.text2.lower()

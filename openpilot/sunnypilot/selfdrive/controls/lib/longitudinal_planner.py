@@ -12,6 +12,7 @@ from openpilot.selfdrive.car.cruise import V_CRUISE_MAX
 from openpilot.selfdrive.controls.lib.curve_speed import CurveSpeed
 from openpilot.sunnypilot.selfdrive.controls.lib.e2e_alerts_helper import E2EAlertsHelper
 from openpilot.sunnypilot.selfdrive.controls.lib.smart_cruise_control.smart_cruise_control import SmartCruiseControl
+from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.speed_limit_ahead import SpeedLimitBrake
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.speed_limit_assist import SpeedLimitAssist
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.speed_limit_resolver import SpeedLimitResolver
 from openpilot.sunnypilot.selfdrive.controls.lib.stop_hold import StopHold
@@ -38,6 +39,8 @@ class LongitudinalPlannerSP:
     self.scc = SmartCruiseControl()
     self.resolver = SpeedLimitResolver()
     self.sla = SpeedLimitAssist(CP, CP_SP)
+    self.speed_limit_brake = SpeedLimitBrake()
+    self.speed_limit_a_min = 0.
     self.generation = int(model_bundle.generation) if (model_bundle := get_active_bundle()) else None
     self.source = LongitudinalPlanSource.cruise
     self.e2e_alerts_helper = E2EAlertsHelper()
@@ -84,6 +87,11 @@ class LongitudinalPlannerSP:
 
     self.source = min(targets, key=lambda k: targets[k][0])
     self.output_v_target, self.output_a_target = targets[self.source]
+
+    a_min = self.speed_limit_brake.update(self.resolver.predictive, long_enabled, self.sla.is_active, long_override, v_ego,
+                                          self.resolver.speed_limit_final_last, self.resolver.distance, sm['selfdriveState'].personality)
+    # not for Smart Cruise Control's curve speeds
+    self.speed_limit_a_min = a_min if self.source in (LongitudinalPlanSource.cruise, LongitudinalPlanSource.speedLimitAssist) else 0.
     return self.output_v_target, self.output_a_target
 
   def _update_curve_speed(self) -> None:

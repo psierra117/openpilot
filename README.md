@@ -4,7 +4,7 @@
 This is a personal, **unofficial** fork of sunnypilot `staging`. It is not supported by sunnypilot or comma.ai.
 
 * **Speed Lock** was created by [eyezenheim2](https://github.com/eyezenheim2/openpilot) (MIT license). All credit for the idea and the original code goes to them. This fork ports it to sunnypilot and adds more cautious rules, so problems here are not theirs.
-* Added in this fork: VAG stalk behavior, a maximum speed for Speed Limit Assist, a standstill brake alert and a longer follow distance for the Relaxed personality (1.75 s).
+* Added in this fork: VAG stalk behavior, a maximum speed for Speed Limit Assist, speed limits applied before the sign, a sign with the distance to the next limit, a standstill brake alert, an optional screen saver logo and a longer follow distance for the Relaxed personality (1.75 s).
 
 ## 🌞 What is sunnypilot?
 [sunnypilot](https://github.com/sunnyhaibin/sunnypilot) is a fork of comma.ai's openpilot, an open source driver assistance system. sunnypilot offers the user a unique driving experience for over 300+ supported car makes and models with modified behaviors of driving assist engagements. sunnypilot complies with comma.ai's safety rules as accurately as possible.

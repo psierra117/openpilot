@@ -1,0 +1,139 @@
+import pytest
+
+from openpilot.cereal import log
+from openpilot.common.constants import CV
+from openpilot.common.params import Params
+from openpilot.common.realtime import DT_MDL
+from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.speed_limit_ahead import SpeedLimitAhead, SpeedLimitBrake
+from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.speed_limit_resolver import SpeedLimitResolver
+
+Personality = log.LongitudinalPersonality
+KPH = CV.KPH_TO_MS
+
+
+class Drive:
+  """Constant speed towards a sign, with a map that updates once a second"""
+  def __init__(self, kph, current, upcoming, sign=1000., personality=Personality.standard):
+    self.ahead, self.v, self.current, self.next = SpeedLimitAhead(), kph * KPH, current, upcoming
+    self.to_sign, self.personality, self.frame, self.map = sign, personality, 0, True
+
+  def step(self, seconds=DT_MDL):
+    for _ in range(round(seconds / DT_MDL)):
+      self.limit, self.distance = self.ahead.update(self.v, self.current * KPH, self.next * KPH, abs(self.to_sign), self.map and self.frame % 20 == 0,
+                                                    lambda limit: limit, self.personality)
+      self.to_sign -= self.v * DT_MDL
+      self.frame += 1
+    return round(self.limit * CV.MS_TO_KPH)
+
+  def until(self, limit):
+    while self.step() != limit:
+      assert self.to_sign > -500
+    return self.to_sign
+
+
+@pytest.mark.parametrize("personality,low,high", [(Personality.aggressive, 180, 240), (Personality.standard, 280, 340), (Personality.relaxed, 560, 630)])
+def test_brakes_earlier_when_relaxed(personality, low, high):
+  assert low < Drive(100, 100, 50, personality=personality).until(50) < high
+
+
+def test_higher_limit_shortly_before_the_sign():
+  assert 1.0 < Drive(50, 50, 70, sign=300).until(70) / (50 * KPH) <= 1.5
+
+
+def test_keeps_the_lower_limit_once_slow_enough():
+  d = Drive(100, 100, 50)
+  d.until(50)
+  d.v = 45 * KPH
+  assert all(d.step() == 50 for _ in range(100))
+
+
+@pytest.mark.parametrize("kph", [8, 20, 50, 100])
+def test_holds_through_the_maps_delay_behind_the_sign(kph):
+  d = Drive(kph, 100, 50, sign=5)
+  d.until(50)
+  while d.to_sign > -40:  # the map still reports the old limit, and a growing distance
+    assert d.step() == 50
+  d.current, d.next = 50, 0
+  assert d.step(2) == 50 and d.ahead.limit == 0
+
+
+@pytest.mark.parametrize("kph", [8, 20, 50, 100])
+def test_gives_up_when_the_map_never_switches(kph):
+  d = Drive(kph, 100, 50, sign=5)
+  d.until(50)
+  d.step(110 / d.v + 4)
+  assert d.step() == 100  # and doesn't start over for the same sign
+  assert d.step(5) == 100
+
+
+def test_turned_off_before_the_sign():
+  d = Drive(100, 100, 50)
+  d.until(50)
+  d.next = 0
+  assert d.step(1) == 50 and d.step(4) == 100
+
+
+def test_map_timeout():
+  d = Drive(100, 100, 50, sign=1000)
+  d.step(1)
+  d.map = False
+  d.step(40)
+  assert d.limit == 100 * KPH
+
+
+def test_no_limit_known_before():
+  assert Drive(100, 0, 50).until(50) > 250
+
+
+class TestBrake:
+  def setup_method(self):
+    self.brake = SpeedLimitBrake()
+
+  def update(self, kph, target, distance=300., personality=Personality.standard, predictive=True, engaged=True, active=True, override=False):
+    return self.brake.update(predictive, engaged, active, override, kph * KPH, target * KPH, distance, personality)
+
+  def test_comfortable_when_early_enough(self):
+    self.update(100, 100)
+    assert self.update(100, 50) == -1.0
+    assert self.update(100, 50, 600, Personality.relaxed) == -0.5
+    assert self.update(100, 50, personality=Personality.aggressive) == -1.5
+
+  def test_firmer_when_late_but_limited(self):
+    self.update(100, 100)
+    assert self.update(100, 50, 220) < -1.1
+    assert self.update(100, 50, 20) == -1.5
+
+  def test_comfortable_when_not_announced(self):
+    self.update(100, 100)
+    assert self.update(100, 50, 0) == -1.0
+
+  @pytest.mark.parametrize("change", [{'predictive': False}, {'engaged': False}, {'override': True}, {'kph': 50}])
+  def test_ends(self, change):
+    self.update(100, 100)
+    self.update(100, 50)
+    assert self.update(**{'kph': 100, 'target': 50, **change}) == 0
+    assert self.update(100, 50) == 0
+
+  def test_only_when_accepted(self):
+    self.update(100, 100)
+    assert self.update(100, 50, active=False) == 0
+    assert self.update(100, 50) == -1.0
+
+  def test_not_for_higher_limits(self):
+    self.update(50, 50)
+    assert self.update(60, 70) == 0
+
+
+def test_asks_before_the_braking_has_to_start():
+  d, asked = Drive(100, 100, 50), Drive(100, 100, 50)
+  update = asked.ahead.update
+  asked.ahead.update = lambda *args: update(*args, True)
+  assert 2.4 < (asked.until(50) - d.until(50)) / d.v < 2.6
+
+
+@pytest.mark.parametrize("set_speed,current,upcoming,ask", [(120, 120, 100, False), (100, 100, 50, True), (130, 120, 100, True), (70, 70, 100, True)])
+def test_needs_confirmation(set_speed, current, upcoming, ask):
+  Params().put_bool("IsMetric", True, block=True)
+  resolver = SpeedLimitResolver()
+  resolver.speed_limit_final_last = current * KPH
+  assert resolver._needs_confirmation(set_speed, upcoming * KPH) == ask

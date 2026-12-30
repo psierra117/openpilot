@@ -219,6 +219,16 @@ sections:
         key: SpeedLimitOffsetType
         op: '>'
         value: 0
+    - key: SpeedLimitAssistPredictive
+      widget: toggle
+      title: Predictive Speed Limits
+      description: Speed Limit Assist acts before the sign instead of behind it, using map data. It still asks for confirmation
+        like before. Aggressive brakes later and firmer, Relaxed starts early and coasts. Higher limits come 1.5 seconds
+        before the sign. Wrong map data can cause unexpected braking, the gas pedal always overrides it.
+      visibility:
+      - type: param
+        key: SpeedLimitMode
+        equals: 3
     - key: SpeedLimitAssistMaxSpeedEnabled
       widget: toggle
       title: Limit Assist Maximum Speed

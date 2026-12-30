@@ -940,6 +940,19 @@
                   ]
                 },
                 {
+                  "key": "SpeedLimitAssistPredictive",
+                  "widget": "toggle",
+                  "title": "Predictive Speed Limits",
+                  "description": "Speed Limit Assist acts before the sign instead of behind it, using map data. It still asks for confirmation like before. Aggressive brakes later and firmer, Relaxed starts early and coasts. Higher limits come 1.5 seconds before the sign. Wrong map data can cause unexpected braking, the gas pedal always overrides it.",
+                  "visibility": [
+                    {
+                      "type": "param",
+                      "key": "SpeedLimitMode",
+                      "equals": 3
+                    }
+                  ]
+                },
+                {
                   "key": "SpeedLimitAssistMaxSpeedEnabled",
                   "widget": "toggle",
                   "title": "Limit Assist Maximum Speed",
@@ -1594,6 +1607,12 @@
               "widget": "toggle",
               "title": "Lead Departure Alert (Beta)",
               "description": "A chime and on-screen alert will play when you are stopped, and the vehicle in front of you start moving. On-screen visual alert is only available on comma 3X. Note: This chime is only designed as a notification. It is the driver's responsibility to observe their environment and make decisions accordingly."
+            },
+            {
+              "key": "ShowNextSpeedLimit",
+              "widget": "toggle",
+              "title": "Show Next Speed Limit",
+              "description": "On the comma four, show the next speed limit from the map as a sign with the distance to it. When off, the sign only appears while Speed Limit Assist asks to confirm a limit. It does not affect driving. The OpenStreetMap database of the location must be downloaded."
             },
             {
               "key": "StandstillBrakeAlert",

@@ -12,9 +12,13 @@ import raylib_nb as rl
 
 from openpilot.common.hardware import HARDWARE
 from openpilot.common.params import Params
+from openpilot.common.swaglog import cloudlog
 from openpilot.system.ui.lib.application import gui_app, FontWeight
 from openpilot.system.ui.lib.text_measure import measure_text_cached
 from openpilot.system.ui.widgets import Widget
+
+
+LOGO_PATH = "/data/screensaver.png"  # white on transparent, shown instead of the text
 
 
 class ScreenSaverSP(Widget):
@@ -37,6 +41,7 @@ class ScreenSaverSP(Widget):
     self._dismiss = False
     self._screensaver_timeout = 300
     self._hit_last_frame = False
+    self._logo: rl.Texture | None = None
 
   @property
   def is_active(self) -> bool:
@@ -46,7 +51,19 @@ class ScreenSaverSP(Widget):
   def was_dismissed(self) -> bool:
     return self._dismiss
 
+  def _load_logo(self) -> None:
+    if self._logo is not None or not os.path.isfile(LOGO_PATH):
+      return
+    try:
+      # tinted while drawing, at most this big: it has to fit the screen to bounce
+      logo = gui_app.texture(LOGO_PATH, self.rect.width * 0.6, self.rect.height * 0.6)
+      if logo.width > 0 and logo.height > 0:
+        self._logo = logo
+    except Exception:
+      cloudlog.exception("screen saver: logo not loaded")
+
   def initialize(self):
+    self._load_logo()
     self._screensaver_timeout = self._params.get("ScreenSaverTimeout", return_default=True)
     if self._start_time is None:
       self._start_time = time.monotonic()
@@ -67,9 +84,11 @@ class ScreenSaverSP(Widget):
     super()._update_state()
 
     self.font = gui_app.font(FontWeight.AUDIOWIDE)
-    text_size = measure_text_cached(self.font, self.text, self.font_size, 0)
-    self.logo_width = text_size.x
-    self.logo_height = text_size.y
+    if self._logo is not None:
+      self.logo_width, self.logo_height = self._logo.width, self._logo.height
+    else:
+      text_size = measure_text_cached(self.font, self.text, self.font_size, 0)
+      self.logo_width, self.logo_height = text_size.x, text_size.y
 
     if self._start_time and time.monotonic() - self._start_time > self._screensaver_timeout:
       self._dismiss = True
@@ -115,5 +134,9 @@ class ScreenSaverSP(Widget):
   def _render(self, rect: rl.Rectangle):
     self.set_rect(rect)
     rl.clear_background(rl.BLACK)
-    rl.draw_text_ex(self.font, self.text, rl.Vector2(int(self.x), int(self.y)), self.font_size, 0, self.color)
+    pos = rl.Vector2(int(self.x), int(self.y))
+    if self._logo is not None:
+      rl.draw_texture_ex(self._logo, pos, 0.0, 1.0, self.color)
+    else:
+      rl.draw_text_ex(self.font, self.text, pos, self.font_size, 0, self.color)
     return -1

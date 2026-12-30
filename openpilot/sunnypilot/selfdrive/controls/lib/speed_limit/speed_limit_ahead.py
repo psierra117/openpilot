@@ -1,0 +1,123 @@
+"""
+Predictive Speed Limit Assist (SpeedLimitAssistPredictive): act on the map's next speed limit before the car gets there.
+Speed Limit Assist's own rules decide whether it's applied or the driver is asked, and are unchanged.
+
+SpeedLimitAhead switches to a lower limit early enough to reach it at the sign, with a deceleration that depends on the
+driving personality, and to a higher one RAISE_LEAD_S before the sign. SpeedLimitBrake lets the planner brake that firmly.
+"""
+from openpilot.cereal import log
+from openpilot.common.realtime import DT_MDL
+
+Personality = log.LongitudinalPersonality
+
+COMFORT_DECEL = {Personality.aggressive: 1.5, Personality.standard: 1.0, Personality.relaxed: 0.5}  # m/s^2
+MAX_DECEL = {Personality.aggressive: 2.0, Personality.standard: 1.5, Personality.relaxed: 1.5}  # when the limit shows up late
+
+BRAKE_DELAY_S = 1.2  # building up the deceleration
+CONFIRM_S = 2.5  # the driver is asked this much before the braking has to start
+RAISE_LEAD_S = 1.5
+MAP_TIMEOUT_S = 3.0  # the map updates once a second
+NEAR_SIGN_M = 50.  # further away when the map drops the sign: the car took another road
+SIGN_PASSED_M, SIGN_PASSED_S = 100., 4.0  # the map can take a few seconds to notice that the car passed the sign
+LATE_MARGIN_M = 25.  # when braking harder than comfortable, aim for just behind the sign
+REACHED = 0.3  # m/s
+
+
+def brake_distance(v_ego: float, v_target: float, decel: float) -> float:
+  return max(0., v_ego ** 2 - v_target ** 2) / (2. * decel) + v_ego * BRAKE_DELAY_S
+
+
+class SpeedLimitAhead:
+  def __init__(self, dt: float = DT_MDL):
+    self.dt = dt
+    self.limit = 0.  # the coming limit that already counts, 0 if there is none
+    self.remaining = 0.  # m to its sign, negative once passed
+    self._limit_before = 0.
+    self._unconfirmed_s = 0.
+    self._passed_limit = 0.
+    self._next = 0.
+    self._next_distance = 0.
+    self._map_age = MAP_TIMEOUT_S
+
+  def reset(self) -> None:
+    self.__init__(self.dt)
+
+  def update(self, v_ego: float, current: float, next_limit: float, next_distance: float, map_updated: bool, target, personality,
+             ask: bool = False) -> tuple[float, float]:
+    """Returns the speed limit to use and the distance to its sign. target(limit): the speed to drive at that limit.
+    ask: a lower limit needs the driver's confirmation first."""
+    travelled = v_ego * self.dt
+    if map_updated:
+      self._next, self._next_distance, self._map_age = next_limit, next_distance, 0.
+    else:
+      self._next_distance -= travelled
+      self._map_age += self.dt
+
+    if self._next != self._passed_limit:
+      self._passed_limit = 0.
+
+    if self.limit > 0.:
+      self._track(v_ego, current, travelled, map_updated)
+    if self.limit == 0. and self._map_age < MAP_TIMEOUT_S:
+      self._look_ahead(v_ego, current, target, COMFORT_DECEL[int(personality)], ask)
+
+    if self.limit > 0.:
+      return self.limit, max(0., self.remaining)
+    return current, 0.
+
+  def _track(self, v_ego: float, current: float, travelled: float, map_updated: bool) -> None:
+    self.remaining -= travelled
+    # the last meters only count what was driven: behind the sign the map's distance to it grows again
+    if map_updated and self._next == self.limit and NEAR_SIGN_M < self.remaining and self._next_distance <= self.remaining + 30.:
+      self.remaining = self._next_distance
+      self._unconfirmed_s = 0.
+    else:
+      self._unconfirmed_s += self.dt
+
+    moved_on = current > 0. and current != self._limit_before
+    turned_off = self.remaining > NEAR_SIGN_M and self._unconfirmed_s > MAP_TIMEOUT_S
+    passed = self.remaining < -max(SIGN_PASSED_M, SIGN_PASSED_S * v_ego)
+    if passed:
+      self._passed_limit = self.limit
+    if moved_on or turned_off or passed:
+      self.limit = 0.
+
+  def _look_ahead(self, v_ego: float, current: float, target, decel: float, ask: bool) -> None:
+    if self._next <= 0. or self._next in (current, self._passed_limit):
+      return
+
+    start = RAISE_LEAD_S * v_ego
+    if current == 0. or self._next < current:
+      v_target = target(self._next)
+      start = max(start, brake_distance(v_ego, v_target, decel) + (CONFIRM_S * v_ego if ask and v_ego > v_target else 0.))
+
+    if self._next_distance <= start:
+      self.limit, self.remaining, self._limit_before = self._next, self._next_distance, current
+      self._unconfirmed_s = 0.
+
+
+class SpeedLimitBrake:
+  """The deceleration the cruise control may use to get down to a lower speed limit"""
+  def __init__(self):
+    self._target_prev = 0.
+    self._slowing = False
+    self._announced = False
+
+  def update(self, predictive: bool, engaged: bool, sla_active: bool, override: bool, v_ego: float, v_target: float, distance: float, personality) -> float:
+    """Returns the lowest acceleration in m/s^2, 0 for no change"""
+    if 0. < v_target < self._target_prev:
+      self._slowing, self._announced = True, distance > 0.
+    elif v_target > self._target_prev:
+      self._slowing = False
+    self._target_prev = v_target
+
+    if not predictive or not engaged or override or v_ego <= v_target + REACHED:
+      self._slowing = False
+    if not (self._slowing and sla_active):
+      return 0.
+
+    decel = COMFORT_DECEL[int(personality)]
+    if self._announced:
+      needed = (v_ego ** 2 - v_target ** 2) / (2. * (distance + LATE_MARGIN_M))
+      decel = min(max(decel, needed), MAX_DECEL[int(personality)])
+    return -decel

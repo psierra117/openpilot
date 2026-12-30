@@ -13,8 +13,9 @@ from openpilot.common.gps import get_gps_location_service
 from openpilot.common.params import Params
 from openpilot.common.realtime import DT_MDL
 from openpilot.sunnypilot import PARAMS_UPDATE_PERIOD, get_sanitize_int_param
-from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit import LIMIT_MAX_MAP_DATA_AGE, LIMIT_ADAPT_ACC
+from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit import CONFIRM_SPEED_THRESHOLD, LIMIT_MAX_MAP_DATA_AGE, LIMIT_ADAPT_ACC
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.common import Mode, Policy, OffsetType
+from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.speed_limit_ahead import SpeedLimitAhead
 
 SpeedLimitSource = custom.LongitudinalPlanSP.SpeedLimit.Source
 
@@ -68,6 +69,9 @@ class SpeedLimitResolver:
     )
     self.offset_value = self.params.get("SpeedLimitValueOffset", return_default=True)
     self.assist_max_speed = self._get_assist_max_speed()
+    self.predictive = self._get_predictive()
+    self.ahead = SpeedLimitAhead()
+    self._map_mono_time = 0
 
     self.speed_limit = 0.
     self.speed_limit_last = 0.
@@ -97,6 +101,10 @@ class SpeedLimitResolver:
       self.offset_type = self.params.get("SpeedLimitOffsetType", return_default=True)
       self.offset_value = self.params.get("SpeedLimitValueOffset", return_default=True)
       self.assist_max_speed = self._get_assist_max_speed()
+      self.predictive = self._get_predictive()
+
+  def _get_predictive(self) -> bool:
+    return self.params.get("SpeedLimitMode", return_default=True) == Mode.assist and self.params.get_bool("SpeedLimitAssistPredictive")
 
   def _get_assist_max_speed(self) -> float:
     # the highest set speed Speed Limit Assist asks for, in m/s. The driver can still set a higher one
@@ -104,13 +112,14 @@ class SpeedLimitResolver:
       return float('inf')
     return float(self.params.get("SpeedLimitAssistMaxSpeed", return_default=True) * (CV.KPH_TO_MS if self.is_metric else CV.MPH_TO_MS))
 
-  def _get_speed_limit_offset(self) -> float:
+  def _get_speed_limit_offset(self, speed_limit: float | None = None) -> float:
+    speed_limit = self.speed_limit if speed_limit is None else speed_limit
     if self.offset_type == OffsetType.off:
       return 0
     elif self.offset_type == OffsetType.fixed:
       return float(self.offset_value * (CV.KPH_TO_MS if self.is_metric else CV.MPH_TO_MS))
     elif self.offset_type == OffsetType.percentage:
-      return float(self.offset_value * 0.01 * self.speed_limit)
+      return float(self.offset_value * 0.01 * speed_limit)
     else:
       raise NotImplementedError("Offset not supported")
 
@@ -125,7 +134,36 @@ class SpeedLimitResolver:
 
   def _get_from_map_data(self, sm: messaging.SubMaster) -> None:
     self._reset_limit_sources(SpeedLimitSource.map)
-    self._process_map_data(sm)
+    if self.predictive:
+      self._process_map_data_predictive(sm)
+    else:
+      self.ahead.reset()
+      self._process_map_data(sm)
+
+  def _process_map_data_predictive(self, sm: messaging.SubMaster) -> None:
+    map_data = sm['liveMapDataSP']
+    mono_time = sm.logMonoTime['liveMapDataSP']
+    map_updated = mono_time != self._map_mono_time
+    self._map_mono_time = mono_time
+
+    current = map_data.speedLimit if map_data.speedLimitValid else 0.
+    next_limit = map_data.speedLimitAhead if map_data.speedLimitAheadValid else 0.
+    limit, distance = self.ahead.update(self.v_ego, current, next_limit, map_data.speedLimitAheadDistance, map_updated,
+                                        self._get_target_speed, sm['selfdriveState'].personality,
+                                        self._needs_confirmation(sm['carState'].vCruiseCluster, next_limit))
+    self.limit_solutions[SpeedLimitSource.map] = limit
+    self.distance_solutions[SpeedLimitSource.map] = distance
+
+  def _needs_confirmation(self, v_cruise_cluster_kph: float, next_limit: float) -> bool:
+    # as Speed Limit Assist decides: only a set speed that follows the limit changes by itself, and only at/above the threshold
+    conv = CV.MS_TO_KPH if self.is_metric else CV.MS_TO_MPH
+    set_speed = round(v_cruise_cluster_kph * CV.KPH_TO_MS * conv)
+    threshold = CONFIRM_SPEED_THRESHOLD[self.is_metric]
+    follows = set_speed == round(self.speed_limit_final_last * conv)
+    return not follows or set_speed < threshold or round(self._get_target_speed(next_limit) * conv) < threshold
+
+  def _get_target_speed(self, speed_limit: float) -> float:
+    return min(speed_limit + self._get_speed_limit_offset(speed_limit), self.assist_max_speed)
 
   def _process_map_data(self, sm: messaging.SubMaster) -> None:
     gps_data = sm[self._gps_location_service]

@@ -6,7 +6,8 @@ See the LICENSE.md file in the root directory for more details.
 """
 import raylib_nb as rl
 
-from openpilot.selfdrive.ui.mici.onroad.hud_renderer import HudRenderer
+from openpilot.selfdrive.ui.mici.onroad.hud_renderer import HudRenderer, _draw_text
+from openpilot.selfdrive.ui.sunnypilot.mici.onroad.speed_limit_ahead import SpeedLimitAheadSign
 from openpilot.selfdrive.ui.sunnypilot.onroad.blind_spot_indicators import BlindSpotIndicators
 from openpilot.selfdrive.ui.ui_state import ui_state
 
@@ -15,11 +16,13 @@ class HudRendererSP(HudRenderer):
   def __init__(self):
     super().__init__()
     self.blind_spot_indicators = BlindSpotIndicators()
+    self.speed_limit_ahead_sign = SpeedLimitAheadSign()
     self._sp_engaged: bool = False
 
   def _update_state(self) -> None:
     super()._update_state()
     self.blind_spot_indicators.update()
+    self.speed_limit_ahead_sign.update()
 
     sp_engaged = ui_state.engaged
     if sp_engaged != self._sp_engaged:
@@ -28,4 +31,5 @@ class HudRendererSP(HudRenderer):
 
   def _render(self, rect: rl.Rectangle) -> None:
     super()._render(rect)
+    self.speed_limit_ahead_sign.render(rect, self.drawing_top_icons() or not self._can_draw_top_icons, _draw_text)
     self.blind_spot_indicators.render(rect)
