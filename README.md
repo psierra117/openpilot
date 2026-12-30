@@ -3,8 +3,34 @@
 ## 🔧 About this fork
 This is a personal, **unofficial** fork of sunnypilot `staging`. It is not supported by sunnypilot or comma.ai.
 
-* **Speed Lock** was created by [eyezenheim2](https://github.com/eyezenheim2/openpilot) (MIT license). All credit for the idea and the original code goes to them. This fork ports it to sunnypilot and adds more cautious rules, so problems here are not theirs.
-* Added in this fork: MQB stock ACC buttons (stalk or steering wheel, only tested on a Škoda Octavia Mk3 with a stalk), a maximum speed for Speed Limit Assist, speed limits applied before the sign, a sign with the distance to the next limit, a standstill brake alert, an optional screen saver logo and a longer follow distance for the Relaxed personality (1.75 s).
+**Status:** experimental. It is developed and driven on one car, a Škoda Octavia Mk3 (MQB) with a comma four. Some features have not been tested on the road yet. You are responsible for the car at all times.
+
+**Credit:** Speed Lock was created by [eyezenheim2](https://github.com/eyezenheim2/openpilot) (MIT license). All credit for the idea and the original code goes to them. This fork ports it to sunnypilot and adds more cautious rules, so problems here are not theirs.
+
+### New settings
+All of them are off by default.
+
+| Setting | What it does | Available on |
+|---|---|---|
+| **Speed Lock (Experimental)** | Hold the gas for 3 seconds and let go to keep that speed. Overrides the driving model's gentle slowing when no car is ahead. 40 to 112 km/h (25 to 70 mph). | openpilot longitudinal |
+| **MQB Stock ACC Buttons** | The ACC buttons work like the original ACC: large and small steps, preselecting a speed, RESUME and SET. | MQB, openpilot longitudinal |
+| **Separate Distance +/- Buttons** | For cars with two distance buttons: + follows further back, - closer. When off, any distance button cycles through the driving personalities. | MQB, with the setting above |
+| **Assist Max Speed** | Speed Limit Assist never raises the set speed above this speed. | Speed Limit Assist |
+| **Predictive Speed Limits** | Speed Limit Assist acts before the sign instead of behind it, using map data. How early depends on the driving personality. | Speed Limit Assist |
+| **Show Next Speed Limit** | A sign with the next speed limit and the distance to it. | comma four |
+| **Standstill Brake Alert** | Asks you to press the brake 1.5 seconds after the car stopped, for ACC with Follow to Stop. It does not hold the car. | MQB, PQ (to be tested), openpilot longitudinal |
+
+### Always active
+* **Speed Limit Assist** changes the speed by itself from 70 km/h, sunnypilot does from 80 km/h. Below that, and when the set speed isn't the speed limit, it still asks. 50 mph is unchanged.
+* **Relaxed** follows at 1.75 s, further back than Standard.
+* On MQB cars every distance button cycles through the driving personalities, not only one of them.
+
+### comma four
+* **All settings:** the settings of the sunnylink app on the device itself, only while the car is off.
+* **Confirming a speed limit:** "confirm with" next to the arrow, together with the speed limit sign.
+* **Screen saver:** shows your own logo from `/data/screensaver.png`, if there is one.
+
+The panda safety code is unchanged.
 
 ## 🌞 What is sunnypilot?
 [sunnypilot](https://github.com/sunnyhaibin/sunnypilot) is a fork of comma.ai's openpilot, an open source driver assistance system. sunnypilot offers the user a unique driving experience for over 300+ supported car makes and models with modified behaviors of driving assist engagements. sunnypilot complies with comma.ai's safety rules as accurately as possible.
