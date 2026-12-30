@@ -32,6 +32,13 @@ All of them are off by default.
 
 It doesn't stop every request to comma: the pairing status, notifications and GPS assistance data are still fetched, and so are maps and routes if navigation is on. sunnylink has its own settings.
 
+**No Video at Military Sites & Airports** in the device settings is off by default. No camera's video is recorded there. It stops within 15 m of such an area and when the car is about to enter one. The log is still written, and the cameras stay on because the driving model needs them.
+* A red shield at the top left (comma four) says that no video is recorded because of such an area.
+* Every start of the video also starts a new recording. A second or two are missing in the log then.
+* Until GPS works, the position where the last drive ended counts, and how far the car has driven since. If that was within about 1 km of such an area, video waits for GPS, which can take more than a minute. If the car was moved without the device, it can record there until GPS works.
+* The areas come from [OpenStreetMap](https://www.openstreetmap.org/copyright) and can be incomplete. It's a help, not a guarantee: the rules of the site apply.
+* This repository doesn't contain the area file. Make it on a computer with `python openpilot/sunnypilot/secure_areas/build_areas.py areas.npz --box SOUTH WEST NORTH EAST` and copy it to `/data/secure_areas/areas.npz`. Without the file, and outside its box, no video is recorded.
+
 ### comma four
 * **All settings:** the settings of the sunnylink app on the device itself, only while the car is off.
 * **Confirming a speed limit:** "confirm with" next to the arrow, together with the speed limit sign.
