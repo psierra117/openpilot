@@ -92,11 +92,11 @@ def test_secure_areas_status_is_shown_without_a_tap(pushed):
   settings.refresh()
   assert not all_settings.make_tile(settings, item)._sync()._shown
   Params().put_bool("PauseVideoSecureAreas", True, block=True)
-  Params().put("SecureAreasStatus", "Dec 30, 2026 · 7294 in DE, AT, CH", block=True)
+  Params().put("SecureAreasStatus", "Dec 30, 2026: 7294 in DE, AT, CH", block=True)
   settings.refresh()
   status = all_settings.make_tile(settings, item)
   assert isinstance(status, all_settings.InfoTile) and status._sync()._shown and status._click_callback is None
-  assert status.value == "Dec 30, 2026 · 7294 in DE, AT, CH"
+  assert status.value == "Dec 30, 2026: 7294 in DE, AT, CH"
 
 
 def test_confirmation(pushed):
