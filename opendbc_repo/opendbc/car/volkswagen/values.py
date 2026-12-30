@@ -173,9 +173,9 @@ class CarControllerParams:
           Button(structs.CarState.ButtonEvent.Type.accelCruise, "GRA_ACC_01", "GRA_Tip_Hoch", [1]),
           Button(structs.CarState.ButtonEvent.Type.decelCruise, "GRA_ACC_01", "GRA_Tip_Runter", [1]),
           Button(structs.CarState.ButtonEvent.Type.cancel, "GRA_ACC_01", "GRA_Abbrechen", [1]),
-          # DISTANCE: 1 is -, 2 is +, 3 is a single button to cycle (sent as both). altButton2 is only used by the stock ACC buttons
+          # DISTANCE: 1 is - and 2 is + on a stalk with both. A single button may send 1 or 3 (toggle in the MEB DBC, not measured on MQB)
           Button(structs.CarState.ButtonEvent.Type.gapAdjustCruise, "GRA_ACC_01", "GRA_Verstellung_Zeitluecke", [1, 3]),
-          Button(structs.CarState.ButtonEvent.Type.altButton2, "GRA_ACC_01", "GRA_Verstellung_Zeitluecke", [2, 3]),
+          Button(structs.CarState.ButtonEvent.Type.altButton2, "GRA_ACC_01", "GRA_Verstellung_Zeitluecke", [2]),
         ]
 
       self.LDW_MESSAGES = {

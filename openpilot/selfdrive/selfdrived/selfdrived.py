@@ -30,9 +30,9 @@ from openpilot.sunnypilot.mads.mads import ModularAssistiveDrivingSystem
 from openpilot.sunnypilot import get_sanitize_int_param
 from openpilot.sunnypilot.selfdrive.car.car_specific import CarSpecificEventsSP
 from openpilot.sunnypilot.selfdrive.car.intelligent_cruise_button_management.controller import IntelligentCruiseButtonManagement
-from openpilot.sunnypilot.selfdrive.car.vag_stalk import step_personality, vag_stalk_enabled
+from openpilot.sunnypilot.selfdrive.car.vag_stalk import separate_distance_buttons_enabled, step_personality, vag_stalk_enabled
 from openpilot.sunnypilot.selfdrive.selfdrived.button_state_tracker import ButtonStateTracker
-from openpilot.sunnypilot.selfdrive.selfdrived.standstill_brake_alert import StandstillBrakeAlert
+from openpilot.sunnypilot.selfdrive.selfdrived.standstill_brake_alert import StandstillBrakeAlert, standstill_brake_alert_enabled
 from openpilot.sunnypilot.selfdrive.selfdrived.events import EventsSP
 
 REPLAY = "REPLAY" in os.environ
@@ -192,8 +192,9 @@ class SelfdriveD:
     self.button_state_tracker = ButtonStateTracker()
 
     self.standstill_brake_alert = StandstillBrakeAlert()
-    self.standstill_brake_alert_enabled = self.params.get_bool("StandstillBrakeAlert")
+    self.standstill_brake_alert_enabled = standstill_brake_alert_enabled(self.CP, self.params)
     self.vag_stalk_enabled = vag_stalk_enabled(self.CP, self.params)
+    self.separate_distance_buttons = separate_distance_buttons_enabled(self.CP, self.params)
 
   def update_events(self, CS):
     """Compute onroadEvents from carState"""
@@ -542,7 +543,7 @@ class SelfdriveD:
 
     # Decrement personality on distance button press
     if self.CP.openpilotLongitudinalControl:
-      if self.vag_stalk_enabled:
+      if self.separate_distance_buttons:
         personality = step_personality(CS, self.personality)
         if personality is not None:
           self.personality = personality
@@ -701,8 +702,9 @@ class SelfdriveD:
       if personality != self._personality_param:
         self.personality = self._personality_param = personality
 
-      self.standstill_brake_alert_enabled = self.params.get_bool("StandstillBrakeAlert")
+      self.standstill_brake_alert_enabled = standstill_brake_alert_enabled(self.CP, self.params)
       self.vag_stalk_enabled = vag_stalk_enabled(self.CP, self.params)
+      self.separate_distance_buttons = separate_distance_buttons_enabled(self.CP, self.params)
       self.mads.read_params()
       time.sleep(0.1)
 

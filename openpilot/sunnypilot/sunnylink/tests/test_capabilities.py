@@ -12,7 +12,9 @@ the same commit so the bump shows up in code review.
 """
 from __future__ import annotations
 
+import pytest
 
+from openpilot.common.params import Params
 from openpilot.sunnypilot.sunnylink.capabilities import (
   CAPABILITY_DEFAULTS,
   CAPABILITY_FIELDS,
@@ -106,3 +108,12 @@ class TestCapabilitiesShape(OpenpilotTestCase):
     assert isinstance(caps["brand"], str)
     assert isinstance(caps["steer_control_type"], str)
     assert isinstance(caps["device_type"], str)
+
+
+@pytest.mark.parametrize("brand,platform,mqb,pq", [("volkswagen", "SKODA_OCTAVIA_MK3", True, False), ("volkswagen", "VOLKSWAGEN_GOLF_MK7", True, False),
+                                                ("volkswagen", "VOLKSWAGEN_PASSAT_NMS", False, True), ("toyota", "TOYOTA_COROLLA_TSS2", False, False)])
+def test_volkswagen_platform(brand, platform, mqb, pq):
+  params = Params()
+  params.put("CarPlatformBundle", {"brand": brand, "platform": platform}, block=True)
+  caps = generate_capabilities(params)
+  assert (caps["volkswagen_mqb"], caps["volkswagen_pq"]) == (mqb, pq)

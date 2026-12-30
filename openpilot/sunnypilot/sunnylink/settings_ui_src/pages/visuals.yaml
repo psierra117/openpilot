@@ -115,8 +115,19 @@ sections:
   - key: StandstillBrakeAlert
     widget: toggle
     title: Standstill Brake Alert
-    description: A chime and an on-screen alert ask you to press the brake 1.5 seconds after sunnypilot stopped the car.
-      For cars whose cruise control can't hold at a standstill. This is only a notification, it doesn't hold the car.
+    description: Turn this on if your car shows an ACC error while standing behind another car. A chime and an on-screen alert
+      ask you to press the brake 1.5 seconds after sunnypilot stopped the car. This affects ACC with Follow to Stop, which
+      can't hold the car at a standstill. It is only a notification, it doesn't hold the car. On PQ platform cars this is
+      still to be tested.
+    visibility:
+    - type: any
+      conditions:
+      - type: capability
+        field: volkswagen_mqb
+        equals: true
+      - type: capability
+        field: volkswagen_pq
+        equals: true
     enablement:
     - $ref: '#/macros/longitudinal'
   - key: RainbowMode

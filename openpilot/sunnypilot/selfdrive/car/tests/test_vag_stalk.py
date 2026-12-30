@@ -5,7 +5,7 @@ from opendbc.car.structs import car
 from openpilot.common.constants import CV
 from openpilot.common.params import Params
 from openpilot.selfdrive.car.cruise import V_CRUISE_UNSET, VCruiseHelper
-from openpilot.sunnypilot.selfdrive.car.vag_stalk import step_personality, vag_stalk_enabled
+from openpilot.sunnypilot.selfdrive.car.vag_stalk import separate_distance_buttons_enabled, step_personality, vag_stalk_enabled
 
 ButtonEvent = car.CarState.ButtonEvent
 B = ButtonEvent.Type
@@ -187,11 +187,6 @@ def test_distance_buttons():
   assert release(FURTHER, AGGRESSIVE) == STANDARD and release(FURTHER, STANDARD) == RELAXED
   assert release(CLOSER, RELAXED) == STANDARD and release(CLOSER, STANDARD) == AGGRESSIVE
   assert release(FURTHER, RELAXED) == RELAXED and release(CLOSER, AGGRESSIVE) == AGGRESSIVE  # no wrap around
-
-  def single(personality):
-    return step_personality(car.CarState(buttonEvents=[ButtonEvent(type=b, pressed=False) for b in (CLOSER, FURTHER)]), personality)
-
-  assert [single(p) for p in (AGGRESSIVE, STANDARD, RELAXED)] == [STANDARD, RELAXED, AGGRESSIVE]
   assert release(FURTHER, STANDARD, pressed=True) is None and release(PLUS, STANDARD) is None
 
 
@@ -211,8 +206,7 @@ def test_distance_buttons_as_sent_by_the_car():
     return [(str(e.type), e.pressed) for e in CarState.create_button_events(cs, SimpleNamespace(vl={"GRA_ACC_01": values}), buttons)]
 
   assert [events(v) for v in (2, 0, 1, 0)] == [[("altButton2", True)], [("altButton2", False)], [("gapAdjustCruise", True)], [("gapAdjustCruise", False)]]
-  # a single button (not measured, from the MEB DBC): both at once
-  assert [events(v) for v in (3, 0)] == [[("gapAdjustCruise", True), ("altButton2", True)], [("gapAdjustCruise", False), ("altButton2", False)]]
+  assert [events(v) for v in (3, 0)] == [[("gapAdjustCruise", True)], [("gapAdjustCruise", False)]]  # a single button, not measured
 
 
 @pytest.mark.parametrize("brand,op_long,pcm", [("toyota", True, False), ("volkswagen", False, False), ("volkswagen", True, True)])
@@ -220,3 +214,30 @@ def test_only_for_vag_with_openpilot_longitudinal(brand, op_long, pcm):
   params = Params()
   params.put_bool("VagStalkBehavior", True, block=True)
   assert not vag_stalk_enabled(car.CarParams(brand=brand, openpilotLongitudinalControl=op_long, pcmCruise=pcm), params)
+
+
+def test_only_on_mqb():
+  from opendbc.car.volkswagen.interface import CarInterface
+  from opendbc.car.volkswagen.values import CAR
+  from openpilot.sunnypilot.selfdrive.selfdrived.standstill_brake_alert import standstill_brake_alert_enabled
+
+  params = Params()
+  for key in ("VagStalkBehavior", "StandstillBrakeAlert"):
+    params.put_bool(key, True, block=True)
+  mqb = {}
+  for platform in CAR:
+    CP = CarInterface.get_non_essential_params(platform)
+    CP.openpilotLongitudinalControl, CP.pcmCruise = True, False
+    mqb[platform] = vag_stalk_enabled(CP, params)
+    assert standstill_brake_alert_enabled(CP, params) == (platform.config.dbc_dict["pt"] in ("vw_mqb", "vw_pq"))
+    assert mqb[platform] == (platform.config.dbc_dict == {"pt": "vw_mqb"})
+  assert mqb[CAR.SKODA_OCTAVIA_MK3] and mqb[CAR.VOLKSWAGEN_GOLF_MK7] and not all(mqb.values())
+  assert not standstill_brake_alert_enabled(car.CarParams(brand="toyota", openpilotLongitudinalControl=True), params)
+
+
+@pytest.mark.parametrize("stock_buttons,separate,expected", [(True, True, True), (True, False, False), (False, True, False)])
+def test_separate_distance_buttons(stock_buttons, separate, expected):
+  params = Params()
+  params.put_bool("VagStalkBehavior", stock_buttons, block=True)
+  params.put_bool("MqbSeparateDistanceButtons", separate, block=True)
+  assert separate_distance_buttons_enabled(car.CarParams(brand="volkswagen", openpilotLongitudinalControl=True), params) == expected

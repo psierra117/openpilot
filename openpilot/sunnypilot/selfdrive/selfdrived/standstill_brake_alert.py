@@ -3,8 +3,16 @@ Reminds the driver to press the brake shortly after openpilot stopped the car. C
 let go of the brakes, or fault, a few seconds after standing still. Warning only: it doesn't change gas or brake.
 """
 from openpilot.common.realtime import DT_CTRL
+from openpilot.sunnypilot.selfdrive.car.mqb import is_mqb, is_pq
 
+PARAM = "StandstillBrakeAlert"
 ALERT_DELAY = 1.5  # s standing still
+
+
+def standstill_brake_alert_enabled(CP, params) -> bool:
+  # not tested on a PQ car yet
+  supported = is_mqb(CP.brand, CP.flags) or is_pq(CP.brand, CP.flags)
+  return bool(supported and CP.openpilotLongitudinalControl and params.get_bool(PARAM))
 
 
 class StandstillBrakeAlert:

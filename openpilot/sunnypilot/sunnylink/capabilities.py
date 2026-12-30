@@ -11,11 +11,13 @@ from opendbc.car.structs import car
 from opendbc.car.hyundai.values import CAR as HYUNDAI_CAR, UNSUPPORTED_LONGITUDINAL_CAR
 from opendbc.car.subaru.values import CAR as SUBARU_CAR, SubaruFlags
 from opendbc.car.toyota.values import CAR as TOYOTA_CAR, ToyotaFlags
+from opendbc.car.volkswagen.values import CAR as VOLKSWAGEN_CAR
 from opendbc.sunnypilot.car.interfaces import has_bsm
 from opendbc.sunnypilot.car.tesla.values import TeslaFlagsSP
 from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
 from openpilot.common.hardware import HARDWARE
+from openpilot.sunnypilot.selfdrive.car.mqb import is_mqb, is_pq
 
 
 # Wire-protocol version for the capabilities payload. Bump on breaking changes
@@ -46,6 +48,8 @@ CAPABILITY_FIELDS = (
   "hyundai_alpha_long_available",
   "toyota_enhanced_bsm_available",
   "toyota_tss2",
+  "volkswagen_mqb",
+  "volkswagen_pq",
   "custom_model_active",
 )
 
@@ -71,6 +75,8 @@ CAPABILITY_LABELS: dict[str, str] = {
   "hyundai_alpha_long_available": "Hyundai Alpha Longitudinal available",
   "toyota_enhanced_bsm_available": "Toyota Enhanced BSM available",
   "toyota_tss2": "Toyota TSS2 platform",
+  "volkswagen_mqb": "Volkswagen Group MQB platform",
+  "volkswagen_pq": "Volkswagen Group PQ platform",
   "custom_model_active": "Non-Default model selected",
 }
 
@@ -91,6 +97,8 @@ CAR_CAPABILITY_FIELDS = (
   "subaru_has_sng",
   "hyundai_alpha_long_available",
   "toyota_tss2",
+  "volkswagen_mqb",
+  "volkswagen_pq",
   "toyota_enhanced_bsm_available",
 )
 
@@ -149,6 +157,16 @@ def _resolve_brand_capabilities(caps: dict, bundle_platform: str, CP) -> None:
     elif CP is not None:
       caps["toyota_tss2"] = bool(CP.flags & ToyotaFlags.TSS2)
       caps["toyota_enhanced_bsm_available"] = not bool(CP.flags & ToyotaFlags.SECOC)
+
+  elif brand == "volkswagen":
+    if bundle_platform:
+      try:
+        flags = VOLKSWAGEN_CAR[bundle_platform].config.flags
+        caps["volkswagen_mqb"], caps["volkswagen_pq"] = is_mqb(brand, flags), is_pq(brand, flags)
+      except KeyError:
+        cloudlog.exception(f"capabilities: unknown volkswagen platform {bundle_platform!r}")
+    elif CP is not None:
+      caps["volkswagen_mqb"], caps["volkswagen_pq"] = is_mqb(CP.brand, CP.flags), is_pq(CP.brand, CP.flags)
 
 
 def generate_capabilities(params: Params | None = None) -> dict:

@@ -631,12 +631,37 @@
               "key": "VagStalkBehavior",
               "widget": "toggle",
               "title": "MQB Stock ACC Buttons",
-              "description": "Makes the ACC buttons work like the original ACC, on the cruise stalk or the steering wheel. +/- changes the speed in large steps, also while cruise is off to preselect a speed. RESUME turns cruise on with that speed, then adds a small step. SET turns cruise on with the current speed, then takes off a small step. DISTANCE + follows further back (towards Relaxed), DISTANCE - closer (towards Aggressive), a single DISTANCE button cycles through them. Steps are 1 and 10, or your Custom ACC Speed Intervals (short press is the small step, long press the large one). Only tested on a \u0160koda Octavia Mk3 with a stalk.",
+              "description": "Makes the ACC buttons work like the original ACC, on the cruise stalk or the steering wheel. +/- changes the speed in large steps, also while cruise is off to preselect a speed. RESUME turns cruise on with that speed, then adds a small step. SET turns cruise on with the current speed, then takes off a small step. Steps are 1 and 10, or your Custom ACC Speed Intervals (short press is the small step, long press the large one). Only tested on a \u0160koda Octavia Mk3 with a stalk.",
               "visibility": [
                 {
                   "type": "capability",
-                  "field": "brand",
-                  "equals": "volkswagen"
+                  "field": "volkswagen_mqb",
+                  "equals": true
+                }
+              ],
+              "enablement": [
+                {
+                  "type": "capability",
+                  "field": "has_longitudinal_control",
+                  "equals": true
+                }
+              ]
+            },
+            {
+              "key": "MqbSeparateDistanceButtons",
+              "widget": "toggle",
+              "title": "Separate Distance +/- Buttons",
+              "description": "Turn this on if your car has two distance buttons, + and -, like the cruise stalk. + follows further back (towards Relaxed), - closer (towards Aggressive). Leave it off if your car has a single distance button, it cycles through the driving personalities.",
+              "visibility": [
+                {
+                  "type": "capability",
+                  "field": "volkswagen_mqb",
+                  "equals": true
+                },
+                {
+                  "type": "param",
+                  "key": "VagStalkBehavior",
+                  "equals": true
                 }
               ],
               "enablement": [
@@ -1618,7 +1643,24 @@
               "key": "StandstillBrakeAlert",
               "widget": "toggle",
               "title": "Standstill Brake Alert",
-              "description": "A chime and an on-screen alert ask you to press the brake 1.5 seconds after sunnypilot stopped the car. For cars whose cruise control can't hold at a standstill. This is only a notification, it doesn't hold the car.",
+              "description": "Turn this on if your car shows an ACC error while standing behind another car. A chime and an on-screen alert ask you to press the brake 1.5 seconds after sunnypilot stopped the car. This affects ACC with Follow to Stop, which can't hold the car at a standstill. It is only a notification, it doesn't hold the car. On PQ platform cars this is still to be tested.",
+              "visibility": [
+                {
+                  "type": "any",
+                  "conditions": [
+                    {
+                      "type": "capability",
+                      "field": "volkswagen_mqb",
+                      "equals": true
+                    },
+                    {
+                      "type": "capability",
+                      "field": "volkswagen_pq",
+                      "equals": true
+                    }
+                  ]
+                }
+              ],
               "enablement": [
                 {
                   "type": "capability",

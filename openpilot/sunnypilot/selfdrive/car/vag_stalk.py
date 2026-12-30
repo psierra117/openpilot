@@ -5,8 +5,8 @@ MQB stock ACC buttons (VagStalkBehavior), on the stalk or the steering wheel, fo
 - RESUME: +1 small step while cruise is on. Turns cruise on with the preselected speed otherwise.
 - SET: -1 small step while cruise is on, or takes the current speed if the car is much slower than the set speed.
   Turns cruise on with the current speed otherwise.
-- DISTANCE +/-: one driving personality further back (towards Relaxed) or closer (towards Aggressive), stops at the ends.
-  A single DISTANCE button goes further back each time, and from Relaxed to Aggressive.
+- DISTANCE +/-, with MqbSeparateDistanceButtons: one driving personality further back (towards Relaxed) or closer (towards
+  Aggressive), stops at the ends. Without it the distance button cycles through them, as in openpilot.
 
 Which buttons turn cruise on is up to the car port and the panda, and isn't changed here.
 """
@@ -15,10 +15,12 @@ import math
 from openpilot.cereal import log
 from opendbc.car.structs import car
 from openpilot.common.constants import CV
+from openpilot.sunnypilot.selfdrive.car.mqb import is_mqb
 
 ButtonType = car.CarState.ButtonEvent.Type
 
 PARAM = "VagStalkBehavior"
+DISTANCE_PARAM = "MqbSeparateDistanceButtons"
 REPEAT_FRAMES = 50  # holding a button repeats its step every 0.5 s
 CAPTURE_KPH = 5.  # SET takes the current speed when the car is at least this much below the set speed
 DEFAULT_SMALL, DEFAULT_LARGE = 1, 10
@@ -30,7 +32,11 @@ SMALL_STEP = {ButtonType.resumeCruise: +1, ButtonType.setCruise: -1}
 
 
 def vag_stalk_enabled(CP, params) -> bool:
-  return bool(CP.brand == "volkswagen" and CP.openpilotLongitudinalControl and not CP.pcmCruise and params.get_bool(PARAM))
+  return bool(is_mqb(CP.brand, CP.flags) and CP.openpilotLongitudinalControl and not CP.pcmCruise and params.get_bool(PARAM))
+
+
+def separate_distance_buttons_enabled(CP, params) -> bool:
+  return vag_stalk_enabled(CP, params) and params.get_bool(DISTANCE_PARAM)
 
 
 def step_personality(CS, personality: int) -> int | None:
@@ -38,8 +44,6 @@ def step_personality(CS, personality: int) -> int | None:
   steps = [DISTANCE_STEP[b.type.raw] for b in CS.buttonEvents if not b.pressed and b.type.raw in DISTANCE_STEP]
   if not steps:
     return None
-  if len(set(steps)) == 2:  # the single button
-    return (personality + 1) % 3
   return min(max(personality + sum(steps), log.LongitudinalPersonality.aggressive), log.LongitudinalPersonality.relaxed)
 
 
