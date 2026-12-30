@@ -107,6 +107,9 @@ def bluetooth_ready(started: bool, params: Params, CP: car.CarParams) -> bool:
           bool(params.get("SunnylinkLocalBleGrants")))
 
 def uploader_ready(started: bool, params: Params, CP: car.CarParams) -> bool:
+  if not params.get_bool("CommaConnectEnabled"):
+    return False
+
   if not params.get_bool("OnroadUploads"):
     return only_offroad(started, params, CP)
 
