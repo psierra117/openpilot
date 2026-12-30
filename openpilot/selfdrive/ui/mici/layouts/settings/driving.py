@@ -6,6 +6,7 @@ from openpilot.system.ui.lib.application import gui_app
 from openpilot.selfdrive.ui.layouts.settings.common import restart_needed_callback
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.selfdrive.ui.mici.layouts.settings.initial_cruise_speed import InitialCruiseSpeedButton
+from openpilot.selfdrive.ui.sunnypilot.mici.layouts.assist_max_speed import AssistMaxSpeedButton, AssistMaxSpeedToggle
 
 PERSONALITY_TO_INT = log.LongitudinalPersonality.schema.enumerants
 
@@ -25,6 +26,8 @@ class DrivingLayoutMici(NavScroller):
                                               description="Hold the gas for 3 seconds and let go to keep that speed, or the set speed if it's higher.\n" +
                                                           "Overrides the driving model's gentle slowing when no car is ahead.\n" +
                                                           "Only from 40 to 112 km/h (25 to 70 mph). The brake or a cruise button ends it.")
+    self._assist_max_speed_toggle = AssistMaxSpeedToggle()
+    self._assist_max_speed = AssistMaxSpeedButton(self._assist_max_speed_toggle)
     ldw_toggle = BigParamControl("lane departure warnings", "IsLdwEnabled",
                                  description="Warn when you drift across a detected lane line.\n" +
                                              "Only above 31 mph (50 km/h), with no turn signal.")
@@ -38,6 +41,8 @@ class DrivingLayoutMici(NavScroller):
       self._personality_toggle,
       self._initial_cruise_speed,
       self._speed_lock_toggle,
+      self._assist_max_speed_toggle,
+      self._assist_max_speed,
       always_on_dm_toggle,
       ldw_toggle,
       enable_openpilot,
@@ -76,6 +81,8 @@ class DrivingLayoutMici(NavScroller):
   def _update_toggles(self):
     ui_state.update_params()
     self._initial_cruise_speed.refresh()
+    self._assist_max_speed_toggle.refresh()
+    self._assist_max_speed.refresh()
 
     if ui_state.CP is not None:
       self._personality_toggle.set_visible(ui_state.has_longitudinal_control)

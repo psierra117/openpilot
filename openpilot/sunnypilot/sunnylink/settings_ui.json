@@ -631,7 +631,7 @@
               "key": "VagStalkBehavior",
               "widget": "toggle",
               "title": "MQB Stock ACC Buttons",
-              "description": "Makes the ACC buttons work like the original ACC, on the cruise stalk or the steering wheel. +/- changes the speed in large steps, also while cruise is off to preselect a speed. RESUME turns cruise on with that speed, then adds a small step. SET turns cruise on with the current speed, then takes off a small step. Steps are 1 and 10, or your Custom ACC Speed Intervals (short press is the small step, long press the large one). Only tested on a \u0160koda Octavia Mk3 with a stalk.",
+              "description": "Makes the ACC buttons work like the original ACC, on the cruise stalk or the steering wheel. +/- changes the speed in large steps, also while cruise is off to preselect a speed. RESUME turns cruise on with that speed, then adds a small step. SET turns cruise on with the current speed, then takes off a small step. Steps are 1 and 10, or your Custom ACC Speed Intervals (short press is the small step, long press the large one).",
               "visibility": [
                 {
                   "type": "capability",
@@ -980,7 +980,7 @@
                 {
                   "key": "SpeedLimitAssistMaxSpeedEnabled",
                   "widget": "toggle",
-                  "title": "Limit Assist Maximum Speed",
+                  "title": "Assist Max Speed",
                   "description": "Speed Limit Assist never raises the set speed above the maximum speed below, even if the speed limit is higher or there is none. You can still set a higher speed yourself.",
                   "visibility": [
                     {
@@ -993,7 +993,7 @@
                 {
                   "key": "SpeedLimitAssistMaxSpeed",
                   "widget": "option",
-                  "title": "Assist Maximum Speed",
+                  "title": "Assist Max Speed",
                   "min": 50,
                   "max": 145,
                   "step": 5,
