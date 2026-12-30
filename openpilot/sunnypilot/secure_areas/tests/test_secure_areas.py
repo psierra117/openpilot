@@ -1,3 +1,4 @@
+import itertools
 import json
 import math
 import random
@@ -10,7 +11,7 @@ from openpilot.common.params import Params
 from openpilot.sunnypilot import secure_areas
 from openpilot.sunnypilot.secure_areas import build_areas
 from openpilot.sunnypilot.secure_areas.areas import EARTH_M_PER_DEG, Areas
-from openpilot.sunnypilot.secure_areas.secure_areasd import HZ, VideoGate, last_clearance, measure
+from openpilot.sunnypilot.secure_areas.secure_areasd import HZ, LastClearance, VideoGate, measure
 from openpilot.system.manager import process_config
 from openpilot.system.manager.process_config import managed_processes
 
@@ -51,7 +52,7 @@ def test_moving_on_loads_the_areas_there():
 
 
 def fix(position, accuracy=5., has_fix=True, bearing=0.):
-  return SimpleNamespace(bearingDeg=bearing, latitude=position[0], longitude=position[1], horizontalAccuracy=accuracy, hasFix=has_fix)
+  return SimpleNamespace(bearingDeg=bearing, verticalAccuracy=0., latitude=position[0], longitude=position[1], horizontalAccuracy=accuracy, hasFix=has_fix)
 
 
 def test_a_bad_position_is_none(areas):
@@ -127,23 +128,69 @@ def saved(value):
   return params
 
 
-def test_starts_with_the_last_position(areas):
-  gate = VideoGate(last_clearance(areas, saved(at(-2700, 500))))
+def load(areas, tmp_path, value):
+  return LastClearance(saved(value), tmp_path / "last.json").load(areas)
+
+
+def test_starts_with_the_last_position(areas, tmp_path):
+  gate = VideoGate(load(areas, tmp_path, at(-2700, 500)))
   assert gate.clearance == pytest.approx(1700, abs=3)
   allowed = past_unknown(gate, 5, 0.)
   assert not allowed[0] and allowed[-1]
   metres = 20. * sum(past_unknown(gate, 200, 20.)) / HZ
   assert 1600 < metres <= 1700  # still without GPS: not into the area
   # GPS says something else
-  gate = VideoGate(last_clearance(areas, saved(at(-2700, 500))))
+  gate = VideoGate(load(areas, tmp_path, at(-2700, 500)))
   assert not any(gate.update(1 / HZ, (0., False), 0.) for _ in range(100)) and gate.in_area
 
 
 @pytest.mark.parametrize("value", [(-900, 500), (500, 500), "", "{}", "no json", "[]",
                                    '{"latitude": null, "longitude": 11}', '{"latitude": NaN, "longitude": 11}'])
-def test_no_video_after_a_start_close_to_an_area_or_without_a_last_position(areas, value):
-  clearance = last_clearance(areas, saved(value if isinstance(value, str) else at(*value)))
+def test_no_video_after_a_start_close_to_an_area_or_without_a_last_position(areas, tmp_path, value):
+  clearance = load(areas, tmp_path, value if isinstance(value, str) else at(*value))
   assert clearance == 0. and not any(past_unknown(VideoGate(clearance), 100, 0.))
+
+
+def test_the_last_position_can_be_old(areas):
+  assert measure(areas, fix(at(-500, 500)), 30., 60.) == (pytest.approx(440, abs=3), False)
+  assert measure(areas, fix(at(-130, 500)), 30.)[1] is False and measure(areas, fix(at(-130, 500)), 30., 45.)[1] is True
+
+
+def test_gps_without_a_horizontal_accuracy(areas):
+  gps = fix(at(-1000, 500), 0.)
+  gps.verticalAccuracy = 3.
+  assert measure(areas, gps, 0.) == (pytest.approx(1000, abs=3), False)
+
+
+def test_outline_with_a_gap():
+  def way(*points):
+    return {"type": "way", "role": "outer", "geometry": [{"lat": x, "lon": y} for x, y in points]}
+  sides = [way((0, 0), (0, 5), (0, 10)), way((10, 10), (5, 10), (0, 10)), way((10, 10), (10, 5), (10, 0))]
+  other = [way((50, 0), (50, 10), (60, 10)), way((60, 10), (60, 0), (50, 0))]
+  for order in itertools.permutations([*sides, *other]):
+    found = sorted(build_areas.rings({"type": "relation", "members": list(order)}), key=min)
+    assert [set(r) for r in found] == [{(0, 0), (0, 5), (0, 10), (5, 10), (10, 10), (10, 5), (10, 0)}, {(50, 0), (50, 10), (60, 10), (60, 0)}]
+  # two pieces are missing
+  found = build_areas.rings({"type": "relation", "members": [way((0, 1), (0, 9)), way((10, 9), (10, 1)), way((1, 10), (9, 10))]})
+  assert len(found) == 1 and len(found[0]) == 6
+
+
+def test_parked_after_a_long_way_without_gps(areas, tmp_path):
+  path, start = tmp_path / "last.json", at(-2700, 500)
+  gate, last = VideoGate(1700.), LastClearance(saved(start), path)
+  assert last.load(areas) == pytest.approx(1700, abs=3)
+  last.save(1700.)  # written at once
+  assert last.load(areas) == pytest.approx(1600, abs=3)
+  for _ in range(200 * int(HZ)):
+    gate.update(1 / HZ, None, 20.)
+    last.save(gate.clearance)
+    assert last.load(areas) <= gate.clearance
+  assert gate.clearance == 0. and LastClearance(Params(), path).load(areas) == 0.
+  # a newer position: the next drive had GPS, or the switch was off
+  assert load(areas, tmp_path, start) == 0. and LastClearance(saved(at(-3000, 500)), path).load(areas) == pytest.approx(2000, abs=3)
+  path.write_text("broken")
+  assert load(areas, tmp_path, start) == 0.
+  LastClearance(Params(), tmp_path / "missing" / "last.json").save(5.)  # can't be written: goes on
 
 
 def test_without_gps_it_stops_before_the_nearest_area_can_be_reached():
@@ -220,8 +267,9 @@ def test_only_the_log_until_video_is_allowed(manager):
   for _ in range(5):
     assert manager.step(allowed=True) == {"loggerd", "encoderd", "secure_areasd"}
   assert manager.running["loggerd"] == manager.running["encoderd"]
-  loggerd = manager.running["loggerd"]
-  for _ in range(5):  # the log goes on without a gap
+  assert manager.step() == {"secure_areasd"}  # a new loggerd, the last video is finished
+  loggerd = manager.round + 1
+  for _ in range(5):
     assert manager.step() == {"loggerd", "secure_areasd"} and manager.running["loggerd"] == loggerd
 
 

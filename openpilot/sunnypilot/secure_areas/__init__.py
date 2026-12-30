@@ -5,9 +5,9 @@ secure_areasd compares the position with the areas in AREAS_FILE and says for ho
 from it encoderd doesn't run: no position, no area file or an error mean no video. encoderd makes the videos of all cameras and
 the thumbnails in the log. loggerd, and with it the log, goes on. The cameras too, the driving model needs them.
 
-When video starts, loggerd starts again together with encoderd, as at the beginning of a drive: a new route, and a second or two
+When video starts or stops, loggerd starts again (together with encoderd), as at the beginning of a drive: a new route, and a second or two
 are missing in the log. encoderd starting much later than loggerd can crash it: a segment of the video that is closed before its
-first keyframe has no header.
+first keyframe has no header. Without a new start when video stops, sound would be added to the last video.
 """
 import time
 from pathlib import Path
@@ -15,6 +15,7 @@ from pathlib import Path
 PARAM = "PauseVideoSecureAreas"
 AREAS_FILE = Path("/data/secure_areas/areas.npz")  # made by build_areas.py
 ALLOWED_UNTIL = Path("/dev/shm/video_allowed_until")
+LAST_CLEARANCE_FILE = AREAS_FILE.with_name("last_clearance.json")
 IN_AREA_UNTIL = Path("/dev/shm/secure_area_until")  # for the screen
 VALID_S = 3.
 
@@ -60,12 +61,12 @@ class Recording:
     self._with_video = False  # this loggerd started together with encoderd
 
   def loggerd(self, log: bool, video: bool) -> bool:
-    if not log or not video:
+    if not log:
       self._with_video = False
-    elif not self._with_video:
+    elif video != self._with_video:
       if self._loggerd_exists():
         return False
-      self._with_video = True
+      self._with_video = video
     return log
 
   def encoderd(self, log: bool, video: bool) -> bool:

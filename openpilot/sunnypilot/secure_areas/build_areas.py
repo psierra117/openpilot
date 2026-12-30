@@ -6,6 +6,7 @@ Outside the box no video is recorded, it has to contain every place you drive to
 """
 import argparse
 import json
+import math
 import time
 import urllib.parse
 import urllib.request
@@ -34,13 +35,14 @@ def rings(element: dict) -> list[list[tuple[float, float]]]:
   while lines:
     ring = lines.pop()
     while ring[0] != ring[-1]:
-      for i, line in enumerate(lines):
-        if ring[-1] in (line[0], line[-1]):
-          line = lines.pop(i)
-          ring += line[1:] if line[0] == ring[-1] else line[-2::-1]
-          break
-      else:
-        break  # open: closed with a straight line
+      ends = [(math.dist(ring[a], line[b]), a, b, i) for i, line in enumerate(lines) for a in (0, -1) for b in (0, -1) if line[0] != line[-1]]
+      gap, a, b, i = min(ends, default=(math.inf, 0, 0, 0))
+      if gap >= math.dist(ring[0], ring[-1]):
+        break  # a piece is missing in the map: closed with a straight line
+      line = lines.pop(i)
+      if a == 0:
+        ring.reverse()
+      ring += (line if b == 0 else line[::-1])[gap == 0.:]
     done.append(ring[:-1] if ring[0] == ring[-1] else ring)
   return [ring for ring in done if len(ring) > 2]
 
