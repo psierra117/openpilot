@@ -268,6 +268,19 @@ sections:
       - type: param
         key: SpeedLimitAssistMaxSpeedEnabled
         equals: true
+    - key: TrafficSignRecognition
+      widget: multiple_button
+      title: Traffic Sign Recognition
+      description: Reads speed limit signs with the camera, comma four only. Show Only displays them. Assist also offers them to
+        Speed Limit Assist and you confirm each one, Speed Limit Source has to use Car State. Needs your own network files in
+        /data/tsr/models, see the README.
+      options:
+      - value: 0
+        label: 'Off'
+      - value: 1
+        label: Show Only
+      - value: 2
+        label: Assist
 - id: smart_cruise
   title: Smart Cruise Control
   description: ''

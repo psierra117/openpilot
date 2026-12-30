@@ -32,7 +32,7 @@ class PlannerHoldSP(speed_lock.PlannerHold):
   def _track_room(self, lead_present, d_rel, v_ego, v_lead, a_lead) -> None:
     self._no_room()
 
-  def update_from_sm(self, sm, v_ego: float, reset: bool, resolver) -> float | None:
+  def update_from_sm(self, sm, v_ego: float, reset: bool, resolver, camera_limit=None) -> float | None:
     """Every planner cycle: the held speed (m/s) while a lock is on, else None."""
     self.observe(v_ego)
     if reset:
@@ -40,6 +40,8 @@ class PlannerHoldSP(speed_lock.PlannerHold):
       return None
     lead = sm['radarState'].leadOne
     limit = resolver.speed_limit_last if resolver.speed_limit_last_valid else None
+    if camera_limit is not None and camera_limit.limit_before_offer is not None:
+      limit = camera_limit.limit_before_offer  # a limit the driver hasn't confirmed changes nothing
     return self.update(v_ego, sm['carState'].gasPressed, lead.present, lead.dRel, speed_limit=limit)
 
   def lift_e2e(self, model, a_model: float, a_cruise: float, v_hold: float, curve_offset: float, source) -> float:

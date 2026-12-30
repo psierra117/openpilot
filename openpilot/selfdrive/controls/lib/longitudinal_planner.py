@@ -91,7 +91,7 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
     prev_output_a_target = self.output_a_target  # the cruise law's lower bound, before update_targets reseeds it
     v_cruise, self.output_a_target = LongitudinalPlannerSP.update_targets(self, sm, self.v_desired_filter.x, self.output_a_target, v_cruise)
     a_cruise_min = min(a_cruise_min, self.speed_limit_a_min)  # a lower speed limit may brake firmer
-    v_hold = self.speed_lock.update_from_sm(sm, v_ego, reset_state, self.resolver)
+    v_hold = self.speed_lock.update_from_sm(sm, v_ego, reset_state, self.resolver, self.camera_limit)
 
     self.mpc.set_weights(prev_accel_constraint, personality=personality)
     if self.CP.openpilotLongitudinalControl:

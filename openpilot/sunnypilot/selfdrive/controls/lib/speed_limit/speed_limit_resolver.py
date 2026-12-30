@@ -73,6 +73,7 @@ class SpeedLimitResolver:
     self.ahead = SpeedLimitAhead()
     self._map_mono_time = 0
 
+    self.v_ego = 0.
     self.speed_limit = 0.
     self.speed_limit_last = 0.
     self.speed_limit_final = 0.
@@ -127,9 +128,9 @@ class SpeedLimitResolver:
     self.limit_solutions[source] = 0.
     self.distance_solutions[source] = 0.
 
-  def _get_from_car_state(self, sm: messaging.SubMaster) -> None:
+  def _get_from_car_state(self, sm: messaging.SubMaster, camera_limit: float = 0.) -> None:
     self._reset_limit_sources(SpeedLimitSource.car)
-    self.limit_solutions[SpeedLimitSource.car] = sm['carStateSP'].speedLimit
+    self.limit_solutions[SpeedLimitSource.car] = camera_limit or sm['carStateSP'].speedLimit
     self.distance_solutions[SpeedLimitSource.car] = 0.
 
   def _get_from_map_data(self, sm: messaging.SubMaster) -> None:
@@ -213,22 +214,29 @@ class SpeedLimitResolver:
 
     return SpeedLimitSource.none
 
-  def _resolve_limit_sources(self, sm: messaging.SubMaster) -> tuple[float, float, custom.LongitudinalPlanSP.SpeedLimit.Source]:
+  def _resolve_limit_sources(self, sm: messaging.SubMaster, camera=None, sla=None) -> tuple[float, float, custom.LongitudinalPlanSP.SpeedLimit.Source]:
     """Get limit solutions from each data source"""
-    self._get_from_car_state(sm)
+    self._get_from_car_state(sm, camera.limit if camera else 0.)
     self._get_from_map_data(sm)
 
     source = self._get_source_solution_according_to_policy()
+    if camera and camera.offer and source != SpeedLimitSource.car:
+      camera.not_chosen(self, sla)
+      self._get_from_car_state(sm, camera.limit)
+      source = self._get_source_solution_according_to_policy()
     speed_limit = self.limit_solutions[source] if source else 0.
     distance = self.distance_solutions[source] if source else 0.
 
     return speed_limit, distance, source
 
-  def update(self, v_ego: float, sm: messaging.SubMaster) -> None:
+  def update(self, v_ego: float, sm: messaging.SubMaster, camera=None, sla=None) -> None:
+    """camera: Traffic Sign Recognition's CameraLimit"""
     self.v_ego = v_ego
     self.update_params()
 
-    self.speed_limit, self.distance, self.source = self._resolve_limit_sources(sm)
+    if camera:
+      camera.update(sm, self, sla)
+    self.speed_limit, self.distance, self.source = self._resolve_limit_sources(sm, camera, sla)
     self.speed_limit_offset = self._get_speed_limit_offset()
 
     self.update_speed_limit_states()

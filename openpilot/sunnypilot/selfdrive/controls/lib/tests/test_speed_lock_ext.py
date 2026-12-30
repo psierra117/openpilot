@@ -32,14 +32,14 @@ def resolver(limit_kph=0):
   return NS(speed_limit_last=limit_kph * KPH, speed_limit_last_valid=limit_kph > 0)
 
 
-def run(a_model=-0.3, v_kph=90, hold_kph=100, lead=None, limit=0, source=Source.cruise, curve=0.0, plan_kph=None, seconds=3.0):
+def run(a_model=-0.3, v_kph=90, hold_kph=100, lead=None, limit=0, source=Source.cruise, curve=0.0, plan_kph=None, seconds=3.0, camera=None):
   hold = PlannerHoldSP(0.05, reader=Reader(hold_kph), ended_path=None)
   lead = NS(present=False, dRel=0.0) if lead is None else NS(present=True, dRel=lead)
   sm = {'carState': NS(gasPressed=False), 'radarState': NS(leadOne=lead)}
   plan = np.linspace(v_kph, v_kph if plan_kph is None else plan_kph, len(ModelConstants.T_IDXS)) * KPH
   model = NS(velocity=NS(x=plan))
   for _ in range(int(seconds / 0.05)):
-    v_hold = hold.update_from_sm(sm, v_kph * KPH, False, resolver(limit))
+    v_hold = hold.update_from_sm(sm, v_kph * KPH, False, resolver(limit), camera)
     out = None if v_hold is None else hold.lift_e2e(model, a_model, 0.4, v_hold, curve, source)
   return out
 
@@ -55,6 +55,11 @@ def test_mild_slowing_on_a_clear_road_is_lifted():
 ])
 def test_the_model_decides(kwargs):
   assert run(**kwargs) == -0.3
+
+
+@pytest.mark.parametrize("before,expected", [(None, -0.3), (0., 0.4), (100 * KPH, 0.4), (80 * KPH, -0.3)])
+def test_an_offered_limit_changes_nothing(before, expected):
+  assert run(limit=60, camera=NS(limit_before_offer=before)) == pytest.approx(expected)
 
 
 def test_firm_and_sustained_braking_go_through():

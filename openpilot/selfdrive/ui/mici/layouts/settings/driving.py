@@ -7,6 +7,7 @@ from openpilot.selfdrive.ui.layouts.settings.common import restart_needed_callba
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.selfdrive.ui.mici.layouts.settings.initial_cruise_speed import InitialCruiseSpeedButton
 from openpilot.selfdrive.ui.sunnypilot.mici.layouts.assist_max_speed import AssistMaxSpeedButton, AssistMaxSpeedToggle
+from openpilot.selfdrive.ui.sunnypilot.mici.layouts.traffic_sign_recognition import TrafficSignRecognitionToggle
 
 PERSONALITY_TO_INT = log.LongitudinalPersonality.schema.enumerants
 
@@ -28,6 +29,7 @@ class DrivingLayoutMici(NavScroller):
                                                           "Only from 40 to 112 km/h (25 to 70 mph). The brake or a cruise button ends it.")
     self._assist_max_speed_toggle = AssistMaxSpeedToggle()
     self._assist_max_speed = AssistMaxSpeedButton(self._assist_max_speed_toggle)
+    self._traffic_sign_recognition = TrafficSignRecognitionToggle()
     ldw_toggle = BigParamControl("lane departure warnings", "IsLdwEnabled",
                                  description="Warn when you drift across a detected lane line.\n" +
                                              "Only above 31 mph (50 km/h), with no turn signal.")
@@ -43,6 +45,7 @@ class DrivingLayoutMici(NavScroller):
       self._speed_lock_toggle,
       self._assist_max_speed_toggle,
       self._assist_max_speed,
+      self._traffic_sign_recognition,
       always_on_dm_toggle,
       ldw_toggle,
       enable_openpilot,
@@ -83,6 +86,7 @@ class DrivingLayoutMici(NavScroller):
     self._initial_cruise_speed.refresh()
     self._assist_max_speed_toggle.refresh()
     self._assist_max_speed.refresh()
+    self._traffic_sign_recognition.refresh()
 
     if ui_state.CP is not None:
       self._personality_toggle.set_visible(ui_state.has_longitudinal_control)

@@ -12,6 +12,7 @@ from openpilot.common.hardware.hw import Paths
 from openpilot.sunnypilot.mapd.mapd_manager import MAPD_PATH
 
 from openpilot.sunnypilot.models.helpers import get_active_model_runner
+from openpilot.sunnypilot.tsr import Mode as TsrMode, get_mode as get_tsr_mode, models_present as tsr_models_present
 from openpilot.sunnypilot.sunnylink.utils import sunnylink_need_register, sunnylink_ready, use_sunnylink_uploader
 
 WEBCAM = os.getenv("USE_WEBCAM") is not None
@@ -106,6 +107,9 @@ def bluetooth_ready(started: bool, params: Params, CP: car.CarParams) -> bool:
           (params.get("SunnylinkLocalConnectPhoneWindow") or {}).get("state", "closed") != "closed" or
           bool(params.get("SunnylinkLocalBleGrants")))
 
+def traffic_sign_recognition(started: bool, params: Params, CP: car.CarParams) -> bool:
+  return get_tsr_mode(params) != TsrMode.off and tsr_models_present()
+
 def uploader_ready(started: bool, params: Params, CP: car.CarParams) -> bool:
   if not params.get_bool("OnroadUploads"):
     return only_offroad(started, params, CP)
@@ -183,6 +187,10 @@ procs += [
   PythonProcess("models_manager", "openpilot.sunnypilot.models.manager", only_offroad),
   NativeProcess("modeld_tinygrad", "openpilot/sunnypilot/modeld_v2", ["./modeld"], and_(only_onroad, is_tinygrad_model)),
   PythonProcess("modeld_warmup", "openpilot.sunnypilot.modeld_v2.warmup", only_offroad),
+
+  # Traffic Sign Recognition
+  PythonProcess("tsrd", "openpilot.sunnypilot.tsr.tsrd", and_(only_onroad, traffic_sign_recognition), enabled=not PC),
+  PythonProcess("tsr_compiler", "openpilot.sunnypilot.tsr.compiler", and_(only_offroad, traffic_sign_recognition), enabled=not PC),
 
   # Backup
   PythonProcess("backup_manager", "openpilot.sunnypilot.sunnylink.backups.manager", and_(only_offroad, sunnylink_ready_shim)),

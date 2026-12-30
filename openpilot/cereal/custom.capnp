@@ -264,6 +264,7 @@ struct LongitudinalPlanSP @0xf35cc4560bbf6ec2 {
   struct SpeedLimit {
     resolver @0 :Resolver;
     assist @1 :Assist;
+    camera @2 :Camera;
 
     struct Resolver {
       speedLimit @0 :Float32;
@@ -283,6 +284,17 @@ struct LongitudinalPlanSP @0xf35cc4560bbf6ec2 {
       active @2 :Bool;
       vTarget @3 :Float32;
       aTarget @4 :Float32;
+    }
+
+    # Traffic Sign Recognition
+    struct Camera {
+      offerId @0 :UInt64; # the sign the driver is asked about, 0 = none
+      reactions @1 :List(Reaction); # the last ones
+    }
+
+    struct Reaction {
+      id @0 :UInt64;
+      reaction @1 :Text;
     }
 
     enum Source {

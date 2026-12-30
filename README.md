@@ -1,5 +1,8 @@
 ![](https://user-images.githubusercontent.com/47793918/233812617-beab2e71-57b9-479e-8bff-c3931347ca40.png)
 
+## 🚧 TSR-MQB: test branch for Traffic Sign Recognition
+This branch is `sunny-mqb` plus Traffic Sign Recognition (TSR), see [below](#traffic-sign-recognition). It is a test version and has not been driven yet. If you don't want to test TSR, use `sunny-mqb`.
+
 ## 🔧 About this fork
 This is a personal, **unofficial** fork of sunnypilot `staging`. It is not supported by sunnypilot or comma.ai.
 
@@ -20,6 +23,7 @@ All of them are off by default.
 | **Assist Max Speed** | Speed Limit Assist never raises the set speed above this speed. | Speed Limit Assist |
 | **Predictive Speed Limits** | Speed Limit Assist acts before the sign instead of behind it, using map data. How early depends on the driving personality. | Speed Limit Assist |
 | **Show Next Speed Limit** | A sign with the next speed limit and the distance to it. | comma four |
+| **Traffic Sign Recognition** | Off, Show Only or Assist: reads speed limit signs with the camera and offers them to Speed Limit Assist. Needs your own network files. | comma four, German signs |
 | **Standstill Brake Alert** | Asks you to press the brake 1.5 seconds after the car stopped, for ACC with Follow to Stop. It does not hold the car. | MQB, PQ (to be tested), openpilot longitudinal |
 
 ### Always active
@@ -31,6 +35,53 @@ All of them are off by default.
 * **All settings:** the settings of the sunnylink app on the device itself, only while the car is off.
 * **Confirming a speed limit:** "confirm with" next to the arrow, together with the speed limit sign.
 * **Screen saver:** shows your own logo from `/data/screensaver.png`, if there is one.
+
+### Traffic Sign Recognition
+TSR reads German speed limit signs with the road camera, five times a second. **No networks are included.** Without the files described below nothing runs, whatever the setting says.
+
+| Setting | What it does |
+|---|---|
+| **Off** | Nothing runs. |
+| **Show Only** | Shows each limit it reads for a few seconds and logs it. Speed Limit Assist doesn't get it. Start with this one. |
+| **Assist** | Also offers the limit to Speed Limit Assist, if that is set to Assist and openpilot controls the set speed. |
+
+**Nothing changes without you.** You confirm every limit from the camera with + or -, also above 70 km/h where Speed Limit Assist changes map limits by itself. Not reacting for 5 seconds or pressing the other button declines it, and everything goes on as before. When a confirmed limit ends, the map's limit has to be confirmed as well, so the car doesn't speed up by itself because of a sign.
+
+* **Small symbols on the sign:** a clock for limits at certain times or days, a drop for limits when wet, a question mark if the supplementary sign wasn't clear. TSR doesn't check the time or the weather, you decide.
+* **Two limits on one post** are offered one after the other. **"For 800 m"** ends after that distance. Limits that are surely for trucks only are ignored.
+* **A confirmed limit ends** with the next limit or end sign, on another road, when the map's limit changes, or after the distance on the sign.
+* **Town signs** don't set a limit, the map does that.
+* **Speed Limit Source:** the camera counts as "Car State". "Combined" uses the lower one of camera and map. "Map Data Priority" only uses the camera where the map has no limit. "Map Data Only" never uses it.
+* **If in doubt it reports nothing.** It will miss signs and it can misread them. You are responsible for the speed.
+* **Log:** `/data/tsr/log`, text files with 20 MB in total. Each line has the time (UTC), the video segment and frame, the limits of camera and map, the set speed and what you did. No position, and TSR itself uploads nothing. The recognized signs are also part of the normal driving log.
+* **Load:** the networks run on the GPU with the lowest priority, behind the driving model. If TSR fails, Speed Limit Assist goes on with the map.
+
+#### Network files
+Put these files in `/data/tsr/models` on the comma. Then set Traffic Sign Recognition to Show Only and leave the comma on with the car off for a few minutes. It compiles the networks once for the GPU, and again after updates or new files. The log says when it's ready, how long each network takes, or what is wrong.
+
+All networks are ONNX files with one input `image` and one output `output`, float32, batch size 1. Pictures are RGB, channels first, scaled from 0..255 to -1..1.
+
+| File | Input `image` | Output `output` |
+|---|---|---|
+| `detector.onnx` | 1×3×416×1344: the full width of the road camera (1344×760), rows 40 to 455 | 1×4×52×168, one cell for 8×8 pixels: score before the sigmoid, x and y offset from the cell's center in cells, natural logarithm of the sign's diameter in cells |
+| `classifier.onnx` | 1×3×48×48: the sign, square with 1.25 times its diameter | 1×58, scores before the softmax in the order of `classes` |
+| `supplementary.onnx` | 1×3×64×64: below the sign, square with 1.4 times its diameter, centered 0.98 diameters below the sign's center | 1×9, scores before the sigmoid in the order of `supplementary`, several can apply |
+| `text.onnx` | 1×3×96×96: the same area | 1×150: 2 lines × 5 places × 15 `characters`, scores before the softmax. Line 1 is the distance, left-aligned and filled with spaces (`800m`, `1,5k` for 1.5 km). Line 2 is not used. |
+
+`model.json` describes them:
+```json
+{
+  "classes": ["10", "20", "30", "..."],
+  "supplementary": ["length", "wet", "time", "days", "trucks", "distance", "arrow", "reason", "other"],
+  "characters": " 0123456789,mk-",
+  "threshold": 0.6
+}
+```
+* `classes`, `supplementary` and `characters` have to be the same, in the same order, as `CLASSES`, `SUPPLEMENTARY` and `CHARACTERS` in [`rules.py`](openpilot/sunnypilot/tsr/rules.py). The output sizes follow from them.
+* `threshold`: from this score (after the sigmoid) on the detector's cell is a sign.
+* `reference.npz` is optional: arrays `<network>_input` and `<network>_output` with a few examples for each of the four networks. After compiling, the GPU has to give the same results, otherwise TSR stays off. The detector's inputs are NV12 (uint8, 416×1344 brightness followed by 208×1344 color), the other inputs are as in the table.
+
+**Credit:** the networks used to develop this were trained partly with the German Traffic Sign Recognition Benchmark: J. Stallkamp, M. Schlipsing, J. Salmen, C. Igel, "The German Traffic Sign Recognition Benchmark: A multi-class classification competition", IJCNN 2011.
 
 The panda safety code is unchanged.
 

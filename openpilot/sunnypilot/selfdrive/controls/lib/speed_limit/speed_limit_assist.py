@@ -52,6 +52,7 @@ class SpeedLimitAssist:
   v_ego: float
   a_ego: float
   v_offset: float
+  _force_confirm = False  # Traffic Sign Recognition
 
   def __init__(self, CP: car.CarParams, CP_SP: custom.CarParamsSP):
     self.params = Params()
@@ -157,6 +158,9 @@ class SpeedLimitAssist:
     if any((released >> b) & 1 for b in CRUISE_BUTTONS_MINUS):
       self._minus_hold = max(self._minus_hold, now + CRUISE_BUTTON_CONFIRM_HOLD)
 
+  def forget_buttons(self) -> None:
+    self._plus_hold = self._minus_hold = 0.
+
   def _get_button_release(self, req_plus: bool, req_minus: bool) -> bool:
     now = time.monotonic()
     if req_plus and now <= self._plus_hold:
@@ -192,6 +196,10 @@ class SpeedLimitAssist:
 
   @property
   def apply_confirm_speed_threshold(self) -> bool:
+    # limits read by the camera, and the map's limit after one of them
+    if self._force_confirm and self._speed_limit > 0.:
+      return True
+
     # below CST: always require user confirmation
     if self.v_cruise_cluster_below_confirm_speed_threshold:
       return True
@@ -380,7 +388,8 @@ class SpeedLimitAssist:
           self.update_active_event(events_sp)
 
   def update(self, long_enabled: bool, long_override: bool, v_ego: float, a_ego: float, v_cruise_cluster: float, speed_limit: float,
-             speed_limit_final_last: float, has_speed_limit: bool, distance: float, events_sp: EventsSP) -> None:
+             speed_limit_final_last: float, has_speed_limit: bool, distance: float, events_sp: EventsSP,
+             force_confirm: bool = False) -> None:
     self.long_enabled = long_enabled
     self.v_ego = v_ego
     self.a_ego = a_ego
@@ -389,6 +398,7 @@ class SpeedLimitAssist:
     self._speed_limit = speed_limit
     self._speed_limit_final_last = speed_limit_final_last
     self._distance = distance
+    self._force_confirm = force_confirm
 
     self.update_params()
     self.update_calculations(v_cruise_cluster)

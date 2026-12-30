@@ -2,13 +2,19 @@
 The map's next speed limit as a small road sign with the distance to it, for the comma four.
 With ShowNextSpeedLimit: at the top left while the set speed isn't. While Speed Limit Assist asks to confirm a limit, its
 sign is always shown, with the distance if it's still ahead.
+With TrafficSignRecognition: also each limit the camera reads, for a few seconds. A clock: only at times, a drop: when wet, a
+question mark: the supplementary sign wasn't clear.
 """
+import json
+import time
+
 import raylib_nb as rl
 
 from openpilot.common.constants import CV
 from openpilot.common.filter_simple import FirstOrderFilter
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.ui.ui_state import ui_state
+from openpilot.sunnypilot.tsr import SERVICE as TSR_SERVICE
 from openpilot.system.ui.lib.application import FontWeight, gui_app
 from openpilot.system.ui.lib.text_measure import measure_text_cached
 
@@ -17,9 +23,12 @@ FOOT_PER_MILE = 5280
 
 RADIUS = 36
 MARGIN = 16
+BADGE = 17
 RED = (201, 34, 49)
 MAP_TIMEOUT_S = 3.0
 NEAR_SIGN_M = 50.
+CAMERA_SIGN_S, CAMERA_NEXT_S = 8., 4.  # shorter if another one is waiting
+CAMERA_OLD_S = 12.
 
 
 def format_distance(meters: float, is_metric: bool) -> str:
@@ -62,16 +71,51 @@ class UpcomingLimit:
       self._passed = True
 
 
+def condition(sign: dict) -> str:
+  """What to draw next to the limit"""
+  return next((k for k in ("time", "wet", "uncertain") if sign.get(k)), "uncertain" if sign.get("distance", 0) < 0 else "")
+
+
+class CameraSigns:
+  """The limits Traffic Sign Recognition read, one after the other"""
+  def __init__(self):
+    self.signs: dict[int, dict] = {}
+    self._waiting: list[dict] = []
+    self._shown: dict | None = None
+    self._since = 0.
+    self._last_id = 0
+
+  def receive(self, raw: bytes, now: float) -> None:
+    for sign in json.loads(raw).get("signs", []):
+      if sign["id"] <= self._last_id:
+        continue
+      self._last_id = sign["id"]
+      if sign["kind"] == "limit" and not sign["other_lane"] and now - sign["id"] / 1e3 < CAMERA_OLD_S:
+        self._waiting.append(sign)
+      self.signs[sign["id"]] = sign
+    while len(self.signs) > 20:
+      del self.signs[min(self.signs)]
+
+  def current(self, now: float) -> dict | None:
+    if self._shown is not None and now - self._since > (CAMERA_NEXT_S if self._waiting else CAMERA_SIGN_S):
+      self._shown = None
+    if self._shown is None and self._waiting:
+      self._shown, self._since = self._waiting.pop(0), now
+    return self._shown
+
+
 class SpeedLimitAheadSign:
   """Never takes the screen down: any error turns the sign off (logged once)"""
   def __init__(self):
     self._broken = False
     self._upcoming = UpcomingLimit()
+    self._camera = CameraSigns()
     self._font = gui_app.font(FontWeight.BOLD)
     self._font_distance = gui_app.font(FontWeight.SEMI_BOLD)
     self._alpha_filter = FirstOrderFilter(0., 0.1, 1 / gui_app.target_fps)
     self._limit_text = ""
     self._distance_text = ""
+    self._condition = ""
 
   def update(self) -> None:
     self._guard(self._update)
@@ -91,20 +135,31 @@ class SpeedLimitAheadSign:
   def _update(self) -> None:
     sm = ui_state.sm
     self._upcoming.update(rl.get_frame_time(), sm["carState"].vEgo, sm["liveMapDataSP"] if sm.updated["liveMapDataSP"] else None)
+    if sm.updated[TSR_SERVICE]:
+      self._camera.receive(bytes(sm[TSR_SERVICE]), time.monotonic())
 
   def _render(self, rect: rl.Rectangle, hidden: bool, draw_text) -> None:
     asking = ui_state.sm["selfdriveState"].alertType.startswith("speedLimitPreActive/")
     hidden = hidden and not asking
     limit, ahead = self._upcoming.limit, self._upcoming.valid
     show = ui_state.show_next_speed_limit and ahead
+    condition_shown, distance = "", self._upcoming.distance
+    camera_sign = self._camera.current(time.monotonic())
+    if camera_sign is not None and not asking:
+      limit, show = camera_sign["limit"] * CV.KPH_TO_MS, True
+      condition_shown, distance = condition(camera_sign), camera_sign["distance"]
+      ahead = distance > 0
     if asking:
-      limit = ui_state.sm["longitudinalPlanSP"].speedLimit.resolver.speedLimitLast
+      plan = ui_state.sm["longitudinalPlanSP"].speedLimit
+      limit = plan.resolver.speedLimitLast
+      condition_shown = condition(self._camera.signs.get(plan.camera.offerId, {}))
       ahead = ahead and abs(limit - self._upcoming.limit) < 0.1
       show = limit > 0.
     alpha = self._alpha_filter.update(show and not hidden)
     if show:
       self._limit_text = str(round(limit * (CV.MS_TO_KPH if ui_state.is_metric else CV.MS_TO_MPH)))
-      self._distance_text = format_distance(self._upcoming.distance, ui_state.is_metric) if ahead else ""
+      self._distance_text = format_distance(distance, ui_state.is_metric) if ahead else ""
+      self._condition = condition_shown
     if alpha < 1e-2 or not self._limit_text:
       return
 
@@ -122,5 +177,23 @@ class SpeedLimitAheadSign:
 
     text = measure_text_cached(self._font, self._limit_text, size)
     rl.draw_text_ex(self._font, self._limit_text, rl.Vector2(center.x - text.x / 2, center.y - text.y / 2), size, 0, rl.Color(0, 0, 0, opacity))
+    if self._condition:
+      self._draw_condition(rl.Vector2(center.x + RADIUS * 0.85, center.y + RADIUS * 0.72), opacity)
     if self._distance_text:
       draw_text(self._font_distance, self._distance_text, rl.Vector2(center.x + RADIUS + 12, center.y - 24), 40, alpha, rect)
+
+  def _draw_condition(self, center: rl.Vector2, opacity: int) -> None:
+    black, white = rl.Color(0, 0, 0, opacity), rl.Color(255, 255, 255, opacity)
+    rl.draw_circle_v(center, BADGE, black)
+    rl.draw_circle_v(center, BADGE - 2.5, white)
+    if self._condition == "time":
+      rl.draw_line_ex(center, rl.Vector2(center.x, center.y - 10), 3, black)
+      rl.draw_line_ex(center, rl.Vector2(center.x + 7, center.y + 4), 3, black)
+    elif self._condition == "wet":
+      blue = rl.Color(30, 110, 220, opacity)
+      rl.draw_circle_v(rl.Vector2(center.x, center.y + 3.5), 6.5, blue)
+      drop = [rl.Vector2(center.x, center.y - 11), rl.Vector2(center.x - 6, center.y + 1), rl.Vector2(center.x + 6, center.y + 1)]
+      rl.draw_triangle_fan(drop, len(drop), blue)
+    else:
+      text = measure_text_cached(self._font, "?", 28)
+      rl.draw_text_ex(self._font, "?", rl.Vector2(center.x - text.x / 2, center.y - text.y / 2), 28, 0, black)
