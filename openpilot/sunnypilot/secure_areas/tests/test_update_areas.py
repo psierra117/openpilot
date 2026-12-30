@@ -133,18 +133,19 @@ def test_status_for_the_settings(world):
   world.step(600.)
   world.step()
   date = time.strftime("%b %d, %Y", time.localtime(world.path.stat().st_mtime))
-  assert world.status_while_downloading == "Downloading..." and world.status == f"{date} · 20 in DE, AT, CH"
+  assert world.status.isascii()  # the font on the comma four has no other characters
+  assert world.status_while_downloading == "Downloading..." and world.status == f"{date}: 20 in DE, AT, CH"
   world.restart()
   world.step(online=False)
-  assert world.status == f"{date} · 20 in DE, AT, CH"
+  assert world.status == f"{date}: 20 in DE, AT, CH"
   world.fails = True
   world.choose("ES")
   world.step()
-  assert world.status == f"{date} · update failed"  # still the old ones
+  assert world.status == f"{date}: update failed"  # still the old ones
   world.fails = False
   world.step(600.)
   world.step()
-  assert world.status.endswith(" · 20 in ES")
+  assert world.status.endswith(": 20 in ES")
 
 
 def test_status_when_the_car_is_turned_on_during_a_download(world):
@@ -160,7 +161,7 @@ def test_status_when_the_car_is_turned_on_during_a_download(world):
 def test_status_of_a_file_without_a_region(world):
   update_areas.save(world.path, *world._build(DEFAULT_BOX)[:2], DEFAULT_BOX)
   world.step(online=False)
-  assert world.status.endswith(" · 20 in DE, AT, CH")
+  assert world.status.endswith(": 20 in DE, AT, CH")
 
 
 def test_a_broken_file_is_replaced(world):

@@ -109,7 +109,7 @@ class Updater:
       region = areas.region or (", ".join(TOGETHER) if np.array_equal(areas.box, DEFAULT_BOX) else "")
       date = time.strftime("%b %d, %Y", time.localtime(made))
       count = f"{len(areas.starts)} in {region}" if region else f"{len(areas.starts)} areas"
-      text = f"{date} · {'update failed' if self._failed_for is not None else count}"  # two lines on the comma four
+      text = f"{date}: {'update failed' if self._failed_for is not None else count}"  # two lines on the comma four
     if text != self._shown:
       self._params.put(STATUS_PARAM, text, block=True)
       self._shown = text
