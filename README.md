@@ -3,6 +3,8 @@
 ## 🔧 About this fork
 This is a personal, **unofficial** fork of sunnypilot `staging`. It is not supported by sunnypilot or comma.ai.
 
+**Based on:** sunnypilot `staging` 2027.001.000, commit [`3b5d5de7`](https://github.com/sunnypilot/sunnypilot/commit/3b5d5de77c2dc0f6ae79603a089e9617d0bcdb4d) from 2026-12-29.
+
 **Status:** experimental. It is developed and driven on one car, a Škoda Octavia Mk3 (MQB) with a comma four. Some features have not been tested on the road yet. You are responsible for the car at all times.
 
 **Credit:** Speed Lock was created by [eyezenheim2](https://github.com/eyezenheim2/openpilot) (MIT license). All credit for the idea and the original code goes to them. This fork ports it to sunnypilot and adds more cautious rules, so problems here are not theirs.
