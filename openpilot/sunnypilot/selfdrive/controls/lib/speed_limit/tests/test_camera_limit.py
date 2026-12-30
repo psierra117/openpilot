@@ -7,7 +7,7 @@ import pytest
 
 from opendbc.car import structs
 from opendbc.car.structs import car
-from openpilot.cereal import custom
+from openpilot.cereal import custom, messaging
 from openpilot.common.constants import CV
 from openpilot.common.params import Params
 from openpilot.common.realtime import DT_MDL
@@ -23,13 +23,21 @@ from openpilot.sunnypilot.tsr import PARAM, SERVICE, Mode
 State = custom.LongitudinalPlanSP.SpeedLimit.AssistState
 Button = car.CarState.ButtonEvent.Type
 
+
+def selfdrive_state(personality):
+  """A real message: its enums aren't integers"""
+  msg = messaging.new_message("selfdriveState")
+  msg.selfdriveState.personality = personality
+  return msg.as_reader().selfdriveState
+
+
 class FakeSubMaster(dict):
   def __init__(self):
     super().__init__({
       "carStateSP": SimpleNamespace(speedLimit=0.), "carState": SimpleNamespace(vCruiseCluster=0.),
       "liveMapDataSP": SimpleNamespace(speedLimit=0., speedLimitValid=False, speedLimitAhead=0., speedLimitAheadValid=False,
                                        speedLimitAheadDistance=0., roadName=""),
-      "selfdriveState": SimpleNamespace(personality=1), "gpsLocation": SimpleNamespace(unixTimestampMillis=1e15), SERVICE: b"{}"})
+      "selfdriveState": selfdrive_state("standard"), "gpsLocation": SimpleNamespace(unixTimestampMillis=1e15), SERVICE: b"{}"})
     self.logMonoTime = {SERVICE: 0, "liveMapDataSP": 0}
     self.seen = {SERVICE: False}
 

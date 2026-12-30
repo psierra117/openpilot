@@ -8,6 +8,11 @@ from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.speed_limit_ahead i
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.speed_limit_resolver import SpeedLimitResolver
 
 Personality = log.LongitudinalPersonality
+
+
+def in_message(personality):
+  """As plannerd gets it: an enum that isn't an integer"""
+  return log.SelfdriveState.new_message(personality=personality).as_reader().personality
 KPH = CV.KPH_TO_MS
 
 
@@ -20,7 +25,7 @@ class Drive:
   def step(self, seconds=DT_MDL):
     for _ in range(round(seconds / DT_MDL)):
       self.limit, self.distance = self.ahead.update(self.v, self.current * KPH, self.next * KPH, abs(self.to_sign), self.map and self.frame % 20 == 0,
-                                                    lambda limit: limit, self.personality)
+                                                    lambda limit: limit, in_message(self.personality))
       self.to_sign -= self.v * DT_MDL
       self.frame += 1
     return round(self.limit * CV.MS_TO_KPH)
@@ -90,7 +95,7 @@ class TestBrake:
     self.brake = SpeedLimitBrake()
 
   def update(self, kph, target, distance=300., personality=Personality.standard, predictive=True, engaged=True, active=True, override=False):
-    return self.brake.update(predictive, engaged, active, override, kph * KPH, target * KPH, distance, personality)
+    return self.brake.update(predictive, engaged, active, override, kph * KPH, target * KPH, distance, in_message(personality))
 
   def test_comfortable_when_early_enough(self):
     self.update(100, 100)

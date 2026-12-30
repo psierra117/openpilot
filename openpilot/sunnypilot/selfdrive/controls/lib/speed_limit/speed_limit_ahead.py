@@ -27,6 +27,11 @@ def brake_distance(v_ego: float, v_target: float, decel: float) -> float:
   return max(0., v_ego ** 2 - v_target ** 2) / (2. * decel) + v_ego * BRAKE_DELAY_S
 
 
+def personality_index(personality) -> int:
+  """In a message it's a capnp enum, which int() doesn't accept"""
+  return getattr(personality, "raw", personality)
+
+
 class SpeedLimitAhead:
   def __init__(self, dt: float = DT_MDL):
     self.dt = dt
@@ -59,7 +64,7 @@ class SpeedLimitAhead:
     if self.limit > 0.:
       self._track(v_ego, current, travelled, map_updated)
     if self.limit == 0. and self._map_age < MAP_TIMEOUT_S:
-      self._look_ahead(v_ego, current, target, COMFORT_DECEL[int(personality)], ask)
+      self._look_ahead(v_ego, current, target, COMFORT_DECEL[personality_index(personality)], ask)
 
     if self.limit > 0.:
       return self.limit, max(0., self.remaining)
@@ -116,8 +121,8 @@ class SpeedLimitBrake:
     if not (self._slowing and sla_active):
       return 0.
 
-    decel = COMFORT_DECEL[int(personality)]
+    decel = COMFORT_DECEL[personality_index(personality)]
     if self._announced:
       needed = (v_ego ** 2 - v_target ** 2) / (2. * (distance + LATE_MARGIN_M))
-      decel = min(max(decel, needed), MAX_DECEL[int(personality)])
+      decel = min(max(decel, needed), MAX_DECEL[personality_index(personality)])
     return -decel
