@@ -113,3 +113,33 @@ def test_draws_the_condition(mocker, extra, asking, expected):
   for _ in range(30):
     sign.render(sign_module.rl.Rectangle(60, 0, 476, 240), False, mocker.Mock())
   assert not sign._broken and (sign._limit_text, sign._distance_text, sign._condition) == expected
+
+
+@pytest.mark.parametrize("picture_age,tsr,sla,hidden,sign_shown,expected", [
+  (0.2, 1, 3, False, False, "white"), (0.2, 2, 3, False, False, "green"),
+  (0.2, 2, 1, False, False, "white"),  # Speed Limit Assist isn't on, nothing is offered
+  (3., 2, 3, False, False, None),  # no pictures
+  (0.2, 2, 3, True, False, None),  # the set speed is there
+  (0.2, 2, 3, False, True, None),  # a sign is there
+])
+def test_the_eye(mocker, picture_age, tsr, sla, hidden, sign_shown, expected):
+  mocker.patch.object(sign_module.gui_app, "font", return_value=None)
+  mocker.patch.object(sign_module.gui_app, "texture", return_value=SimpleNamespace(width=48, height=34))
+  mocker.patch.object(sign_module, "measure_text_cached", return_value=SimpleNamespace(x=10, y=10))
+  for name in ("draw_circle_v", "draw_text_ex"):
+    mocker.patch.object(sign_module.rl, name)
+  draw = mocker.patch.object(sign_module.rl, "draw_texture_ex")
+  mocker.patch.object(sign_module.time, "monotonic", return_value=100.)
+  mocker.patch.object(sign_module, "ui_state", SimpleNamespace(is_metric=True, show_next_speed_limit=False, tsr_mode=tsr, speed_limit_mode=sla,
+                                                               sm={"selfdriveState": SimpleNamespace(alertType="")}))
+  sign = sign_module.SpeedLimitAheadSign()
+  sign._last_picture = 100. - picture_age
+  if sign_shown:
+    sign._camera.receive(json.dumps({"signs": [camera_sign(99_000, 80)]}).encode(), 100.)
+  for _ in range(60):
+    draw.reset_mock()
+    sign.render(sign_module.rl.Rectangle(60, 0, 476, 240), hidden, mocker.Mock())
+  assert not sign._broken and draw.called == (expected is not None)
+  if expected:
+    color = draw.call_args.args[-1]
+    assert (color.r == 255) == (expected == "white")

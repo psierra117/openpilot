@@ -16,7 +16,7 @@ from openpilot.sunnypilot.models.helpers import ACTIVE_BUNDLE_KEYS, get_active_s
 from openpilot.sunnypilot.selfdrive.car.vag_stalk import vag_stalk_enabled
 from openpilot.sunnypilot.selfdrive.ui.engagement import engagement_status
 from openpilot.sunnypilot.sunnylink.sunnylink_state import SunnylinkState
-from openpilot.sunnypilot.tsr import SERVICE as TSR_SERVICE
+from openpilot.sunnypilot.tsr import SERVICE as TSR_SERVICE, Mode as TsrMode, get_mode as get_tsr_mode
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.system.ui.sunnypilot.widgets.screen_saver import ScreenSaverSP
 
@@ -69,6 +69,7 @@ class UIStateSP:
     self.rainbow_path: bool = False
     self.vag_stalk: bool = False
     self.show_next_speed_limit: bool = False
+    self.tsr_mode: TsrMode = TsrMode.off
     self.road_name_toggle: bool = False
     self.rocket_fuel: bool = False
     self.speed_limit_mode = None
@@ -158,6 +159,7 @@ class UIStateSP:
     self.onroad_brightness_timer_param = self.params.get("OnroadScreenOffTimer", return_default=True)
     self.rainbow_path = self.params.get_bool("RainbowMode")
     self.show_next_speed_limit = self.params.get_bool("ShowNextSpeedLimit")
+    self.tsr_mode = get_tsr_mode(self.params)
     self.vag_stalk = self.CP is not None and vag_stalk_enabled(self.CP, self.params)
     self.road_name_toggle = self.params.get_bool("RoadNameToggle")
     self.rocket_fuel = self.params.get_bool("RocketFuel")

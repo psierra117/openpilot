@@ -47,6 +47,7 @@ TSR reads German speed limit signs with the road camera, five times a second. **
 
 **Nothing changes without you.** You confirm every limit from the camera with + or -, also above 70 km/h where Speed Limit Assist changes map limits by itself. Not reacting for 5 seconds or pressing the other button declines it, and everything goes on as before. When a confirmed limit ends, the map's limit has to be confirmed as well, so the car doesn't speed up by itself because of a sign.
 
+* **An eye at the top left** says that TSR is running and looking at pictures: white in Show Only, green in Assist if Speed Limit Assist is set to Assist too. It disappears 2 seconds after the last picture, and while a sign or the set speed is shown there.
 * **Small symbols on the sign:** a clock for limits at certain times or days, a drop for limits when wet, a question mark if the supplementary sign wasn't clear. TSR doesn't check the time or the weather, you decide.
 * **Two limits on one post** are offered one after the other. **"For 800 m"** ends after that distance. Limits that are surely for trucks only are ignored.
 * **A confirmed limit ends** with the next limit or end sign, on another road, when the map's limit changes, or after the distance on the sign.

@@ -3,7 +3,8 @@ The map's next speed limit as a small road sign with the distance to it, for the
 With ShowNextSpeedLimit: at the top left while the set speed isn't. While Speed Limit Assist asks to confirm a limit, its
 sign is always shown, with the distance if it's still ahead.
 With TrafficSignRecognition: also each limit the camera reads, for a few seconds. A clock: only at times, a drop: when wet, a
-question mark: the supplementary sign wasn't clear.
+question mark: the supplementary sign wasn't clear. While there's no sign, an eye says that it's looking for signs: white if
+it only shows them, green if they are offered to Speed Limit Assist.
 """
 import json
 import time
@@ -14,7 +15,8 @@ from openpilot.common.constants import CV
 from openpilot.common.filter_simple import FirstOrderFilter
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.ui.ui_state import ui_state
-from openpilot.sunnypilot.tsr import SERVICE as TSR_SERVICE
+from openpilot.sunnypilot.tsr import SERVICE as TSR_SERVICE, Mode as TsrMode
+from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.common import Mode as SpeedLimitMode
 from openpilot.system.ui.lib.application import FontWeight, gui_app
 from openpilot.system.ui.lib.text_measure import measure_text_cached
 
@@ -29,6 +31,9 @@ MAP_TIMEOUT_S = 3.0
 NEAR_SIGN_M = 50.
 CAMERA_SIGN_S, CAMERA_NEXT_S = 8., 4.  # shorter if another one is waiting
 CAMERA_OLD_S = 12.
+EYE_SIZE = (48, 34)
+EYE_TIMEOUT_S = 2.  # it sends a message after each picture
+EYE_OPACITY = 0.6
 
 
 def format_distance(meters: float, is_metric: bool) -> str:
@@ -116,6 +121,9 @@ class SpeedLimitAheadSign:
     self._limit_text = ""
     self._distance_text = ""
     self._condition = ""
+    self._eye = None
+    self._eye_filter = FirstOrderFilter(0., 0.1, 1 / gui_app.target_fps)
+    self._last_picture = -EYE_TIMEOUT_S
 
   def update(self) -> None:
     self._guard(self._update)
@@ -136,7 +144,8 @@ class SpeedLimitAheadSign:
     sm = ui_state.sm
     self._upcoming.update(rl.get_frame_time(), sm["carState"].vEgo, sm["liveMapDataSP"] if sm.updated["liveMapDataSP"] else None)
     if sm.updated[TSR_SERVICE]:
-      self._camera.receive(bytes(sm[TSR_SERVICE]), time.monotonic())
+      self._last_picture = time.monotonic()
+      self._camera.receive(bytes(sm[TSR_SERVICE]), self._last_picture)
 
   def _render(self, rect: rl.Rectangle, hidden: bool, draw_text) -> None:
     asking = ui_state.sm["selfdriveState"].alertType.startswith("speedLimitPreActive/")
@@ -160,6 +169,7 @@ class SpeedLimitAheadSign:
       self._limit_text = str(round(limit * (CV.MS_TO_KPH if ui_state.is_metric else CV.MS_TO_MPH)))
       self._distance_text = format_distance(distance, ui_state.is_metric) if ahead else ""
       self._condition = condition_shown
+    self._draw_eye(rect, not hidden and not show and alpha < 0.05)
     if alpha < 1e-2 or not self._limit_text:
       return
 
@@ -181,6 +191,18 @@ class SpeedLimitAheadSign:
       self._draw_condition(rl.Vector2(center.x + RADIUS * 0.85, center.y + RADIUS * 0.72), opacity)
     if self._distance_text:
       draw_text(self._font_distance, self._distance_text, rl.Vector2(center.x + RADIUS + 12, center.y - 24), 40, alpha, rect)
+
+  def _draw_eye(self, rect: rl.Rectangle, free: bool) -> None:
+    """Traffic Sign Recognition is running: not only turned on, pictures are being looked at"""
+    alpha = self._eye_filter.update(free and time.monotonic() - self._last_picture < EYE_TIMEOUT_S)
+    if alpha < 1e-2:
+      return
+    if self._eye is None:
+      self._eye = gui_app.texture("icons_mici/onroad/driver_monitoring/eye.png", *EYE_SIZE)
+    offered = ui_state.tsr_mode == TsrMode.assist and ui_state.speed_limit_mode == SpeedLimitMode.assist
+    color = (70, 220, 110) if offered else (255, 255, 255)
+    pos = rl.Vector2(rect.x + MARGIN + RADIUS - self._eye.width / 2, rect.y + MARGIN + RADIUS - self._eye.height / 2)
+    rl.draw_texture_ex(self._eye, pos, 0., 1., rl.Color(*color, int(255 * EYE_OPACITY * alpha)))
 
   def _draw_condition(self, center: rl.Vector2, opacity: int) -> None:
     black, white = rl.Color(0, 0, 0, opacity), rl.Color(255, 255, 255, opacity)
