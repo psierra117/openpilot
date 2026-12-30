@@ -17,6 +17,6 @@ def test_asks_below_70(set_speed, new_limit, asks):
   # predictive decides the same, and always asks when the set speed isn't the limit
   resolver = SpeedLimitResolver.__new__(SpeedLimitResolver)
   resolver.is_metric, resolver.speed_limit_last, resolver.speed_limit_final_last = True, set_speed * CV.KPH_TO_MS, set_speed * CV.KPH_TO_MS
-  resolver._get_target_speed = lambda limit: limit
+  resolver.get_target_speed = lambda limit: limit
   assert resolver._needs_confirmation(set_speed, new_limit * CV.KPH_TO_MS) == asks
   assert resolver._needs_confirmation(set_speed + 5, new_limit * CV.KPH_TO_MS)

@@ -18,10 +18,10 @@ All of them are off by default.
 | Setting | What it does | Available on |
 |---|---|---|
 | **Speed Lock (Experimental)** | Hold the gas for 3 seconds and let go to keep that speed. Overrides the driving model's gentle slowing when no car is ahead. 40 to 112 km/h (25 to 70 mph). | openpilot longitudinal |
-| **MQB Stock ACC Buttons** | The ACC buttons work like the original ACC: large and small steps, preselecting a speed, RESUME and SET. | MQB, openpilot longitudinal |
+| **MQB Stock ACC Buttons** | The ACC buttons work like the original ACC: large and small steps, preselecting a speed, RESUME and SET. While Speed Limit Assist asks about a limit, RESUME takes it, higher or lower. For 2 seconds after it changed the set speed RESUME adds no step. + and then - within 2 seconds brakes firmer (1.0 instead of 0.5 m/s²) down to the set speed. | MQB, openpilot longitudinal |
 | **Separate Distance +/- Buttons** | For cars with two distance buttons: + follows further back, - closer. When off, any distance button cycles through the driving personalities. | MQB, with the setting above |
 | **Assist Max Speed** | Speed Limit Assist never raises the set speed above this speed. | Speed Limit Assist |
-| **Predictive Speed Limits** | Speed Limit Assist acts before the sign instead of behind it, using map data. How early depends on the driving personality. | Speed Limit Assist |
+| **Predictive Speed Limits** | Speed Limit Assist acts before the sign instead of behind it, using map data. How early depends on the driving personality. With MQB Stock ACC Buttons, RESUME takes a lower limit before that, from 10 seconds before the gentle braking (0.5 m/s²) to the sign has to start. | Speed Limit Assist |
 | **Show Next Speed Limit** | A sign with the next speed limit and the distance to it. | comma four |
 | **Traffic Sign Recognition** | Off, Show Only or Assist: reads speed limit signs with the camera and offers them to Speed Limit Assist. Needs your own network files. | comma four, German signs |
 | **Standstill Brake Alert** | Asks you to press the brake while the car is coming to a stop, for ACC with Follow to Stop. It does not hold the car. Resume is refused until the car rolls or you press the gas, because the ACC would fault. | MQB, PQ (to be tested), openpilot longitudinal |
@@ -47,7 +47,8 @@ It doesn't stop every request to comma: the pairing status, notifications and GP
 ### comma four
 * **All settings:** the settings of the sunnylink app on the device itself, only while the car is off.
 * **Confirming a speed limit:** "confirm with" next to the arrow, together with the speed limit sign.
-* **A speed limit in use** is shown with a green glow, instead of the texts "Set speed changed" and "Auto adjusting to speed limit". The sound stays.
+* **A speed limit in use** is shown with a glow, instead of the texts "Set speed changed" and "Auto adjusting to speed limit". The sound stays. Green: at most 3 % too fast. Yellow: still slowing down. Red, with a sound: brake yourself, the car won't be slow enough at the sign or is still more than 10 % too fast behind it.
+* **"RES" on the next speed limit:** RESUME takes it now.
 * **Screen saver:** shows your own logo from `/data/screensaver.png`, if there is one.
 
 ### Traffic Sign Recognition
@@ -59,7 +60,7 @@ TSR reads German speed limit signs with the road camera, five times a second. **
 | **Show Only** | Shows each limit it reads and logs it. Speed Limit Assist doesn't get it. Start with this one. |
 | **Assist** | Also offers the limit to Speed Limit Assist, if that is set to Assist and openpilot controls the set speed. |
 
-**Nothing changes without you.** You confirm every limit from the camera with + or -, also above 70 km/h where Speed Limit Assist changes map limits by itself. Not reacting for 5 seconds or pressing the other button declines it, and everything goes on as before. When a confirmed limit ends, the map's limit has to be confirmed as well, so the car doesn't speed up by itself because of a sign.
+**Nothing changes without you.** You confirm every limit from the camera with + or - (or RESUME, with MQB Stock ACC Buttons), also above 70 km/h where Speed Limit Assist changes map limits by itself. Not reacting for 6 seconds or pressing the other button declines it, and everything goes on as before. When a confirmed limit ends, the map's limit has to be confirmed as well, so the car doesn't speed up by itself because of a sign.
 
 * **An eye at the top left** says that TSR is running and looking at pictures: white in Show Only, green in Assist if Speed Limit Assist is set to Assist too. It disappears 2 seconds after the last picture, and while a sign or the set speed is shown there.
 * **Where a limit comes from:** a small white eye at the sign for the camera, a small white map for the map.

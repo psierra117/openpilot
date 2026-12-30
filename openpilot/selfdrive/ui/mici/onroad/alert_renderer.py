@@ -36,8 +36,8 @@ ALERT_COLORS = {
 
 TURN_SIGNAL_BLINK_PERIOD = 1 / (80 / 60)  # Mazda heartbeat turn signal BPM
 
-# shown by the speed limit sign's green glow instead of a text, the sound stays
-SPEED_LIMIT_TAKEN = ('speedLimitActive/', 'speedLimitChanged/')
+# shown by the speed limit sign's glow instead of a text, the sound stays
+SPEED_LIMIT_TAKEN = ('speedLimitActive/', 'speedLimitChanged/', 'speedLimitTooFast/')
 
 DEBUG = False
 

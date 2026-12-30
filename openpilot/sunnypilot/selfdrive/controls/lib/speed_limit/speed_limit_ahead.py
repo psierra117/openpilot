@@ -16,6 +16,7 @@ COMFORT_DECEL = {Personality.aggressive: 1.5, Personality.standard: 1.0, Persona
 MAX_DECEL = {Personality.aggressive: 2.0, Personality.standard: 1.5, Personality.relaxed: 1.5}  # when the limit shows up late
 
 BRAKE_DELAY_S = 1.2  # building up the deceleration
+EARLY_DECEL = 0.5  # m/s^2, for a limit the driver took early (early_limit.py), with every personality
 CONFIRM_S = 2.5  # the driver is asked this much before the braking has to start
 RAISE_LEAD_S = 1.5
 MAP_TIMEOUT_S = 3.0  # the map updates once a second
@@ -38,6 +39,8 @@ class SpeedLimitAhead:
   def __init__(self, dt: float = DT_MDL):
     self.dt = dt
     self.limit = 0.  # the coming limit that already counts, 0 if there is none
+    self.early = 0.  # the driver already took this one
+    self._current = 0.
     self.remaining = 0.  # m to its sign, negative once passed
     self.ended = 0.  # the announced lower limit that stopped counting in this frame, also if the map now has the same
     self._limit_before = 0.
@@ -52,6 +55,12 @@ class SpeedLimitAhead:
     """The coming limit that already counts, if it's not a higher one"""
     return self.limit if self._limit_before == 0. or self.limit < self._limit_before else 0.
 
+  @property
+  def next_lower(self) -> tuple[float, float]:
+    """The next limit and the distance to its sign, if it's a lower one that doesn't count yet. 0 = none"""
+    known = self.limit == 0. and self._map_age < MAP_TIMEOUT_S and self._next_distance > 0. and self._next not in (self._current, self._passed_limit)
+    return (self._next, self._next_distance) if known and (self._current == 0. or self._next < self._current) else (0., 0.)
+
   def reset(self) -> None:
     ended = self.lower_limit
     self.__init__(self.dt)
@@ -63,6 +72,7 @@ class SpeedLimitAhead:
     ask: a lower limit needs the driver's confirmation first."""
     travelled = v_ego * self.dt
     self.ended = 0.
+    self._current = current
     since_map = self._map_age + self.dt
     if map_updated:
       self._next, self._next_distance, self._map_age = next_limit, next_distance, 0.
@@ -107,6 +117,8 @@ class SpeedLimitAhead:
     start = RAISE_LEAD_S * v_ego
     if current == 0. or self._next < current:
       v_target = target(self._next)
+      if self._next == self.early:
+        decel, ask = EARLY_DECEL, False
       start = max(start, brake_distance(v_ego, v_target, decel) + (CONFIRM_S * v_ego if ask and v_ego > v_target else 0.))
 
     if self._next_distance <= start:
@@ -120,11 +132,13 @@ class SpeedLimitBrake:
     self._target_prev = 0.
     self._slowing = False
     self._announced = False
+    self._early = False
 
-  def update(self, predictive: bool, engaged: bool, sla_active: bool, override: bool, v_ego: float, v_target: float, distance: float, personality) -> float:
-    """Returns the lowest acceleration in m/s^2, 0 for no change"""
-    if 0. < v_target < self._target_prev:
-      self._slowing, self._announced = True, distance > 0.
+  def update(self, predictive: bool, engaged: bool, sla_active: bool, override: bool, v_ego: float, v_target: float, distance: float, personality,
+             early: bool = False) -> float:
+    """early: the braking for a limit that was taken early starts now. Returns the lowest acceleration in m/s^2, 0 for no change"""
+    if early or 0. < v_target < self._target_prev:
+      self._slowing, self._announced, self._early = True, distance > 0., early
     elif v_target > self._target_prev:
       self._slowing = False
     self._target_prev = v_target
@@ -134,7 +148,7 @@ class SpeedLimitBrake:
     if not (self._slowing and sla_active):
       return 0.
 
-    decel = COMFORT_DECEL[personality_index(personality)]
+    decel = EARLY_DECEL if self._early else COMFORT_DECEL[personality_index(personality)]
     if self._announced:
       needed = (v_ego ** 2 - v_target ** 2) / (2. * (distance + LATE_MARGIN_M))
       decel = min(max(decel, needed), MAX_DECEL[personality_index(personality)])

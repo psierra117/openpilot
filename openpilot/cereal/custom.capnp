@@ -284,6 +284,24 @@ struct LongitudinalPlanSP @0xf35cc4560bbf6ec2 {
       active @2 :Bool;
       vTarget @3 :Float32;
       aTarget @4 :Float32;
+      early @5 :EarlyState;
+      earlyLimit @6 :Float32; # the map's next limit it's about, 0 = none
+      pace @7 :Pace;
+    }
+
+    # taking the map's next limit before Speed Limit Assist asks
+    enum EarlyState {
+      none @0;
+      available @1; # RESUME takes it now
+      accepted @2;
+    }
+
+    # the car's speed compared to a limit that was taken
+    enum Pace {
+      none @0;
+      reached @1;
+      slowing @2;
+      tooFast @3; # the driver should brake
     }
 
     # Traffic Sign Recognition
@@ -373,6 +391,7 @@ struct OnroadEventSP @0xda96579883444c35 {
     laneChangeRoadEdge @24;
     bigModelReady @25;
     standstillPressBrake @26;
+    speedLimitTooFast @27;
   }
 }
 

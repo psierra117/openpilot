@@ -163,6 +163,19 @@ def test_asks_and_waits_for_the_driver(map_limit, limit):
   assert d.set_speed == limit and d.sla.state == State.active and d.reaction(sign) == ["accepted"]
 
 
+@pytest.mark.parametrize("map_limit,limit,policy", [(100, 80, Policy.combined), (50, 30, Policy.combined), (50, 70, Policy.car_state_priority)])
+def test_resume_takes_it_with_the_stock_buttons(map_limit, limit, policy):
+  Params().put_bool("VagStalkBehavior", True, block=True)
+  d = Drive(map_limit, policy=policy)
+  d.card.vag_stalk_enabled = True
+  sign = d.sign(limit)
+  d.run(2.)
+  assert d.asked_for == limit
+  d.press(Button.resumeCruise)
+  d.run(2.)
+  assert d.set_speed == limit and d.sla.state == State.active and d.reaction(sign) == ["accepted"]
+
+
 @pytest.mark.parametrize("map_limit,limit", [(100, 80), (50, 30)])
 def test_no_reaction_changes_nothing(map_limit, limit):
   d = Drive(map_limit)
@@ -171,7 +184,7 @@ def test_no_reaction_changes_nothing(map_limit, limit):
   assert set(d.set_speeds) == {map_limit} and d.reaction(sign) == ["expired"]
   assert d.sla.state == State.active and round(d.resolver.speed_limit * 3.6) == map_limit
   asked = [i for i, s in enumerate(d.states) if s == State.preActive]
-  assert len(asked) == pytest.approx(5. / DT_MDL, abs=3) and asked[-1] - asked[0] == len(asked) - 1  # once
+  assert len(asked) == pytest.approx(6. / DT_MDL, abs=3) and asked[-1] - asked[0] == len(asked) - 1  # once
   d.map(map_limit + 20)  # and the map goes on as before
   d.run(1.)
   assert d.set_speed == 120 if map_limit == 100 else d.asked_for == 70
@@ -209,7 +222,7 @@ def test_own_set_speed_stays_after_declining():
   d.sign(30)
   d.run(20.)
   assert set(d.set_speeds) == {60} and d.sla.state == State.inactive
-  assert d.states.count(State.preActive) < 5.2 / DT_MDL  # the map's 50 isn't asked again
+  assert d.states.count(State.preActive) < 6.2 / DT_MDL  # the map's 50 isn't asked again
 
 
 @pytest.mark.parametrize("ends", ["end sign", "map", "road", "length", "map unknown"])

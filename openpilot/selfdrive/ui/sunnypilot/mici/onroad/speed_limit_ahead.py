@@ -2,7 +2,8 @@
 The map's next speed limit as a small road sign with the distance to it, for the comma four.
 With ShowNextSpeedLimit: at the top left while the set speed isn't. While Speed Limit Assist asks to confirm a limit, its
 sign is always shown, with the distance if it's still ahead.
-A limit Speed Limit Assist has taken over is shown with a green glow, for a few seconds at least.
+A limit Speed Limit Assist has taken over is shown with a glow: green, yellow while the car is still too fast, red when the
+driver should brake. It stays for a few seconds at least once the car is slow enough. "RES" on the map's next limit: RESUME takes it now.
 With TrafficSignRecognition: also each limit the camera reads, until it ends or for about the distance to the next sign. The
 map's next limit is then to the right of it. A clock: only at times, a drop: when wet, an arrow with m: for a certain
 distance, a question mark: the supplementary sign wasn't clear. A small eye or map says where a limit comes from. While
@@ -28,6 +29,8 @@ from openpilot.system.ui.lib.text_measure import measure_text_cached
 
 Source = custom.LongitudinalPlanSP.SpeedLimit.Source
 State = custom.LongitudinalPlanSP.SpeedLimit.AssistState
+EarlyState = custom.LongitudinalPlanSP.SpeedLimit.EarlyState
+Pace = custom.LongitudinalPlanSP.SpeedLimit.Pace
 TAKEN_STATES = (State.active, State.adapting)
 
 METER_TO_FOOT = 3.28084
@@ -40,7 +43,9 @@ RED = (201, 34, 49)
 MAP_TIMEOUT_S = 3.0
 NEAR_SIGN_M = 50.
 TAKEN_S = 5.
-GLOW, GLOW_WIDTH, GLOW_STEPS = (40, 235, 100), 14, 7
+GLOW_WIDTH, GLOW_STEPS = 14, 7
+GREEN_GLOW, YELLOW_GLOW, RED_GLOW = (40, 235, 100), (255, 205, 0), (255, 25, 35)
+RES_SIZE = (52, 24)
 # signs are repeated every 390 to 560 m on motorways and 400 to 760 m on country roads (measured)
 HOLD_MOTORWAY_M, HOLD_COUNTRY_M, HOLD_TOWN_M = 700., 800., 300.
 TOWN_LIMIT = 50
@@ -158,15 +163,22 @@ class CameraSigns:
     return self._second or self._shown
 
 
-def draw_glow(center: rl.Vector2, radius: float, opacity: int) -> None:
+def glow_color(pace) -> tuple[int, int, int]:
+  return RED_GLOW if pace == Pace.tooFast else YELLOW_GLOW if pace == Pace.slowing else GREEN_GLOW
+
+
+def draw_glow(center: rl.Vector2, radius: float, opacity: int, color: tuple[int, int, int]) -> None:
   for i in range(GLOW_STEPS):  # they add up towards the sign
-    rl.draw_circle_v(center, radius + GLOW_WIDTH * (1 - i / GLOW_STEPS), rl.Color(*GLOW, opacity // 4))
+    rl.draw_circle_v(center, radius + GLOW_WIDTH * (1 - i / GLOW_STEPS), rl.Color(*color, opacity // 4))
 
 
 class TakenLimit:
   """The limit Speed Limit Assist is driving with"""
   def __init__(self):
     self.limit = 0.  # m/s, 0 if the driver chose another speed
+    self.pace = Pace.none
+    self.early_state = EarlyState.none  # the map's next limit, before Speed Limit Assist asks about it
+    self.early_limit = 0.
     self._until = 0.
     self._event = False
     self._limit_shown = 0.
@@ -175,14 +187,20 @@ class TakenLimit:
     speed_limit = sm["longitudinalPlanSP"].speedLimit
     self.limit = speed_limit.resolver.speedLimitLast if speed_limit.assist.state in TAKEN_STATES else 0.
     event = sm["selfdriveState"].alertType.startswith(("speedLimitActive/", "speedLimitChanged/"))
+    self.pace, self.early_state, self.early_limit = speed_limit.assist.pace, speed_limit.assist.early, speed_limit.assist.earlyLimit
     if event and (not self._event or self.limit != self._limit_shown):
       self._until, self._limit_shown = now + TAKEN_S, self.limit
     self._event = event
+    if self.limit > 0. and self.early_state != EarlyState.accepted and self.pace in (Pace.slowing, Pace.tooFast):
+      self._until, self._limit_shown = now + TAKEN_S, self.limit  # until the car is slow enough, and then green for a moment
     if self.limit <= 0.:
       self._until = 0.
 
   def new(self, now: float) -> bool:
     return now < self._until
+
+  def is_early(self, limit: float, state) -> bool:
+    return self.early_state == state and abs(limit - self.early_limit) < 0.1
 
   def is_limit(self, limit: float) -> bool:
     return self.limit > 0. and abs(limit - self.limit) < 0.1
@@ -196,6 +214,8 @@ class SpeedLimitAheadSign:
     self._camera = CameraSigns()
     self._taken = TakenLimit()
     self._glow_filter = FirstOrderFilter(0., 0.15, 1 / gui_app.target_fps)
+    self._next_glow_filter = FirstOrderFilter(0., 0.15, 1 / gui_app.target_fps)
+    self._glow = self._next_glow = GREEN_GLOW
     self._next_filter = FirstOrderFilter(0., 0.1, 1 / gui_app.target_fps)
     self._next_limit = 0.
     self._from_camera = False
@@ -239,6 +259,9 @@ class SpeedLimitAheadSign:
     asking = ui_state.sm["selfdriveState"].alertType.startswith("speedLimitPreActive/")
     hidden = hidden and not asking
     next_limit, next_valid = self._upcoming.limit, self._upcoming.valid
+    available = next_valid and not asking and self._taken.is_early(next_limit, EarlyState.available)
+    accepted = next_valid and self._taken.is_early(next_limit, EarlyState.accepted)
+    show_next = next_valid and (ui_state.show_next_speed_limit or available or accepted)
     camera_sign = self._camera.current(now)
     limit, distance, sign, from_camera, show = next_limit, 0., {}, False, False
     if asking:
@@ -250,14 +273,22 @@ class SpeedLimitAheadSign:
       from_camera = ui_state.sm["longitudinalPlanSP"].speedLimit.resolver.source == Source.car
     elif camera_sign is not None:
       limit, distance, sign, from_camera, show = camera_sign["limit"] * CV.KPH_TO_MS, camera_sign["distance"], camera_sign, True, True
-    elif ui_state.show_next_speed_limit and next_valid:
+    elif show_next:
       distance, show = self._upcoming.distance, True
     if show and not from_camera and next_valid and abs(limit - next_limit) < 0.1:
       distance = self._upcoming.distance
-    next_beside = show and not asking and ui_state.show_next_speed_limit and next_valid and distance <= 0. and abs(limit - next_limit) > 0.1
+    next_beside = show and not asking and show_next and distance <= 0. and abs(limit - next_limit) > 0.1
 
     alpha = self._alpha_filter.update(show and not hidden)
-    glow = self._glow_filter.update(show and not asking and self._taken.is_limit(limit))
+    is_next = show and not next_beside and distance > 0. and abs(limit - next_limit) < 0.1
+    taken = show and not asking and self._taken.is_limit(limit)
+    if (is_next and accepted) or taken:
+      # while a limit is taken early, the pace is about that one
+      self._glow = glow_color(self._taken.pace if (is_next and accepted) or not accepted else Pace.reached)
+    glow = self._glow_filter.update((is_next and accepted and not asking) or taken)
+    if next_beside and accepted:
+      self._next_glow = glow_color(self._taken.pace)
+    next_glow = self._next_glow_filter.update(next_beside and accepted)
     next_alpha = self._next_filter.update(next_beside and not hidden)
     if show:
       self._limit_text = self._format_limit(limit)
@@ -270,25 +301,29 @@ class SpeedLimitAheadSign:
       return
 
     center = rl.Vector2(rect.x + MARGIN + RADIUS, rect.y + MARGIN + RADIUS)
-    self._draw_sign(center, self._limit_text, alpha, self._from_camera, glow)
+    self._draw_sign(center, self._limit_text, alpha, self._from_camera, glow, self._glow)
+    if is_next and available:
+      self._draw_res(center, alpha)
     if self._condition:
       self._draw_condition(rl.Vector2(center.x + RADIUS * 0.85, center.y + RADIUS * 0.72), int(255 * 0.95 * alpha))
     if self._distance_text:
-      draw_text(self._font_distance, self._distance_text, rl.Vector2(center.x + RADIUS + 12, center.y - 24), 40, alpha, rect)
+      draw_text(self._font_distance, self._distance_text, rl.Vector2(center.x + RADIUS + 18, center.y - 24), 40, alpha, rect)
     if next_alpha > 1e-2:
       center = rl.Vector2(center.x + 2 * RADIUS + NEXT_GAP, center.y)
-      self._draw_sign(center, self._format_limit(self._next_limit), min(alpha, next_alpha), False, 0.)
-      draw_text(self._font_distance, format_distance(self._upcoming.distance, ui_state.is_metric), rl.Vector2(center.x + RADIUS + 12, center.y - 24), 40,
+      self._draw_sign(center, self._format_limit(self._next_limit), min(alpha, next_alpha), False, next_glow, self._next_glow)
+      if next_beside and available:
+        self._draw_res(center, min(alpha, next_alpha))
+      draw_text(self._font_distance, format_distance(self._upcoming.distance, ui_state.is_metric), rl.Vector2(center.x + RADIUS + 18, center.y - 24), 40,
                 min(alpha, next_alpha), rect)
 
   @staticmethod
   def _format_limit(limit: float) -> str:
     return str(round(limit * (CV.MS_TO_KPH if ui_state.is_metric else CV.MS_TO_MPH)))
 
-  def _draw_sign(self, center: rl.Vector2, limit: str, alpha: float, from_camera: bool, glow: float) -> None:
+  def _draw_sign(self, center: rl.Vector2, limit: str, alpha: float, from_camera: bool, glow: float, glow_color: tuple[int, int, int]) -> None:
     opacity = int(255 * 0.95 * alpha)
     if glow > 1e-2:
-      draw_glow(center, RADIUS, int(opacity * glow))
+      draw_glow(center, RADIUS, int(opacity * glow), glow_color)
     if ui_state.is_metric:
       rl.draw_circle_v(center, RADIUS, rl.Color(*RED, opacity))
       rl.draw_circle_v(center, RADIUS * 0.78, rl.Color(255, 255, 255, opacity))
@@ -301,6 +336,15 @@ class SpeedLimitAheadSign:
     text = measure_text_cached(self._font, limit, size)
     rl.draw_text_ex(self._font, limit, rl.Vector2(center.x - text.x / 2, center.y - text.y / 2), size, 0, rl.Color(0, 0, 0, opacity))
     self._draw_source(rl.Vector2(center.x - RADIUS * 0.82, center.y - RADIUS * 0.96), from_camera, opacity)
+
+  def _draw_res(self, center: rl.Vector2, alpha: float) -> None:
+    """RESUME takes this limit now"""
+    opacity = int(255 * 0.95 * alpha)
+    box = rl.Rectangle(center.x - RES_SIZE[0] / 2, center.y + RADIUS - 7, *RES_SIZE)
+    rl.draw_rectangle_rounded(box, 1., 8, rl.Color(0, 0, 0, opacity))
+    rl.draw_rectangle_rounded_lines_ex(box, 1., 8, 2, rl.Color(255, 255, 255, opacity))
+    text = measure_text_cached(self._font, "RES", 19)
+    rl.draw_text_ex(self._font, "RES", rl.Vector2(center.x - text.x / 2, box.y + (box.height - text.y) / 2), 19, 0, rl.Color(255, 255, 255, opacity))
 
   def _draw_source(self, center: rl.Vector2, from_camera: bool, opacity: int) -> None:
     """Where the limit comes from: an eye for the camera or a folded map, white with a thin shadow"""

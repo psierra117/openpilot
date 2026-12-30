@@ -194,7 +194,7 @@ class SpeedLimitResolver:
     next_limit = map_data.speedLimitAhead if map_data.speedLimitAheadValid else 0.
     current, next_limit = self._plausible_map_limits(current, next_limit)
     limit, distance = self.ahead.update(self.v_ego, current, next_limit, map_data.speedLimitAheadDistance, map_updated,
-                                        self._get_target_speed, sm['selfdriveState'].personality,
+                                        self.get_target_speed, sm['selfdriveState'].personality,
                                         self._needs_confirmation(sm['carState'].vCruiseCluster, next_limit))
     self.limit_solutions[SpeedLimitSource.map] = limit
     self.distance_solutions[SpeedLimitSource.map] = distance
@@ -205,10 +205,10 @@ class SpeedLimitResolver:
     set_speed = round(v_cruise_cluster_kph * CV.KPH_TO_MS * conv)
     threshold = CONFIRM_SPEED_THRESHOLD[self.is_metric]
     follows = set_speed == round(self.speed_limit_final_last * conv)
-    return not follows or set_speed < threshold or round(self._get_target_speed(next_limit) * conv) < threshold or \
+    return not follows or set_speed < threshold or round(self.get_target_speed(next_limit) * conv) < threshold or \
       drop_kph(self.speed_limit_last, next_limit) >= CONFIRM_DROP
 
-  def _get_target_speed(self, speed_limit: float) -> float:
+  def get_target_speed(self, speed_limit: float) -> float:
     return min(speed_limit + self._get_speed_limit_offset(speed_limit), self.assist_max_speed)
 
   def _process_map_data(self, sm: messaging.SubMaster) -> None:
