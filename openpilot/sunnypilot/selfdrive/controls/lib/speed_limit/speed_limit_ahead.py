@@ -5,7 +5,8 @@ Speed Limit Assist's own rules decide whether it's applied or the driver is aske
 If the map doesn't have the announced lower limit afterwards, a higher one has to be confirmed (SpeedLimitResolver.confirm_raise).
 
 SpeedLimitAhead switches to a lower limit early enough to reach it at the sign, with a deceleration that depends on the
-driving personality, and to a higher one RAISE_LEAD_S before the sign. SpeedLimitBrake lets the planner brake that firmly.
+driving personality, and to a higher one up to RAISE_LEAD_S before the sign, so that it's reached RAISE_REACHED_M behind it
+or later. SpeedLimitBrake lets the planner brake that firmly.
 """
 from openpilot.cereal import log
 from openpilot.common.realtime import DT_MDL
@@ -19,6 +20,9 @@ BRAKE_DELAY_S = 1.2  # building up the deceleration
 EARLY_DECEL = 0.5  # m/s^2, for a limit the driver took early (early_limit.py), with every personality
 CONFIRM_S = 2.5  # the driver is asked this much before the braking has to start
 RAISE_LEAD_S = 1.5
+RAISE_LEAD_MIN_S = 0.2
+RAISE_REACHED_M = 50.
+RAISE_ACCEL = {Personality.relaxed: 0.5, Personality.standard: 0.8, Personality.aggressive: 1.1}  # m/s^2, see speed_up.py
 MAP_TIMEOUT_S = 3.0  # the map updates once a second
 NEAR_SIGN_M = 50.  # further away when the map drops the sign: the car took another road
 SIGN_PASSED_M, SIGN_PASSED_S = 100., 4.0  # the map can take a few seconds to notice that the car passed the sign
@@ -28,6 +32,12 @@ REACHED = 0.3  # m/s
 
 def brake_distance(v_ego: float, v_target: float, decel: float) -> float:
   return max(0., v_ego ** 2 - v_target ** 2) / (2. * decel) + v_ego * BRAKE_DELAY_S
+
+
+def raise_distance(v_ego: float, v_target: float, accel: float) -> float:
+  """How far before the sign of a higher limit the car may start to speed up"""
+  needed = max(0., v_target ** 2 - v_ego ** 2) / (2. * accel)
+  return min(max(needed - RAISE_REACHED_M, RAISE_LEAD_MIN_S * v_ego), RAISE_LEAD_S * v_ego)
 
 
 def personality_index(personality) -> int:
@@ -56,10 +66,13 @@ class SpeedLimitAhead:
     return self.limit if self._limit_before == 0. or self.limit < self._limit_before else 0.
 
   @property
-  def next_lower(self) -> tuple[float, float]:
-    """The next limit and the distance to its sign, if it's a lower one that doesn't count yet. 0 = none"""
+  def coming(self) -> tuple[float, float]:
+    """The next limit and the distance to its sign, if it doesn't count yet. 0 = none"""
     known = self.limit == 0. and self._map_age < MAP_TIMEOUT_S and self._next_distance > 0. and self._next not in (self._current, self._passed_limit)
-    return (self._next, self._next_distance) if known and (self._current == 0. or self._next < self._current) else (0., 0.)
+    return (self._next, self._next_distance) if known else (0., 0.)
+
+  def is_higher(self, limit: float) -> bool:
+    return 0. < self._current < limit
 
   def reset(self) -> None:
     ended = self.lower_limit
@@ -86,7 +99,7 @@ class SpeedLimitAhead:
     if self.limit > 0.:
       self._track(v_ego, current, travelled, map_updated, since_map)
     if self.limit == 0. and self._map_age < MAP_TIMEOUT_S:
-      self._look_ahead(v_ego, current, target, COMFORT_DECEL[personality_index(personality)], ask)
+      self._look_ahead(v_ego, current, target, personality_index(personality), ask)
 
     if self.limit > 0.:
       return self.limit, max(0., self.remaining)
@@ -110,13 +123,14 @@ class SpeedLimitAhead:
       self.ended = self.lower_limit
       self.limit = 0.
 
-  def _look_ahead(self, v_ego: float, current: float, target, decel: float, ask: bool) -> None:
+  def _look_ahead(self, v_ego: float, current: float, target, personality: int, ask: bool) -> None:
     if self._next <= 0. or self._next in (current, self._passed_limit):
       return
 
-    start = RAISE_LEAD_S * v_ego
+    v_target = target(self._next)
+    start = raise_distance(v_ego, v_target, RAISE_ACCEL[personality])
     if current == 0. or self._next < current:
-      v_target = target(self._next)
+      decel, start = COMFORT_DECEL[personality], RAISE_LEAD_S * v_ego
       if self._next == self.early:
         decel, ask = EARLY_DECEL, False
       start = max(start, brake_distance(v_ego, v_target, decel) + (CONFIRM_S * v_ego if ask and v_ego > v_target else 0.))

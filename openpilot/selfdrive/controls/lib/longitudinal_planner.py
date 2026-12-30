@@ -18,6 +18,7 @@ from openpilot.common.swaglog import cloudlog
 
 from openpilot.sunnypilot.selfdrive.controls.lib.longitudinal_planner import LongitudinalPlannerSP
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_lock_ext import PlannerHoldSP
+from openpilot.sunnypilot.selfdrive.controls.lib.speed_up import SpeedUp
 
 J_CRUISE_VALS = [1.6, 1.2, 0.8, 0.6]
 J_CRUISE_BP = [0., 10.0, 25., 40.]
@@ -44,6 +45,7 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
     self.accel_boost = AccelBoost()
     self.curve_speed = CurveSpeed(dt)
     self.speed_lock = PlannerHoldSP(dt)
+    self.speed_up = SpeedUp(dt)
 
     self.v_desired_filter = FirstOrderFilter(init_v, 2.0, self.dt)
     self.a_cruise = init_a
@@ -60,7 +62,7 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
     v_ego = sm['carState'].vEgo
     personality = sm['selfdriveState'].personality
     v_cruise_kph = min(sm['carState'].vCruise, V_CRUISE_MAX)
-    v_cruise = v_cruise_kph * CV.KPH_TO_MS
+    v_cruise = v_set = v_cruise_kph * CV.KPH_TO_MS
     a_cruise_min = A_CRUISE_MIN
     if sm['controlsState'].forceDecel:
       v_cruise = 0.0
@@ -92,6 +94,11 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
     v_cruise, self.output_a_target = LongitudinalPlannerSP.update_targets(self, sm, self.v_desired_filter.x, self.output_a_target, v_cruise)
     a_cruise_min = min(a_cruise_min, self.speed_limit_a_min)  # a lower speed limit may brake firmer
     v_hold = self.speed_lock.update_from_sm(sm, v_ego, reset_state, self.resolver)
+
+    # a speed lock has its own rules, and nothing comes back when it ends
+    engaged = v_hold is None and sm['carControl'].enabled and v_cruise_initialized and not sm['controlsState'].forceDecel and self.sla.resume_confirms
+    pedal = reset_state or sm['carState'].gasPressed or sm['carState'].brakePressed
+    self.speed_up.update(sm, engaged, pedal, v_ego, v_set)
 
     self.mpc.set_weights(prev_accel_constraint, personality=personality)
     if self.CP.openpilotLongitudinalControl:
@@ -129,6 +136,8 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
     output_a_target_e2e = self.accel_boost.update(sm, output_a_target_e2e, curve_offset)
     if v_hold is not None:  # the model's mild holding back doesn't count under a speed lock
       output_a_target_e2e = self.speed_lock.lift_e2e(sm['modelV2'], output_a_target_e2e, self.a_cruise, v_hold, curve_offset, self.source)
+    else:  # nor right after a higher set speed
+      output_a_target_e2e = self.speed_up.lift(sm, output_a_target_e2e, self.a_cruise, prev_output_a_target, curve_offset, self.source)
 
     candidates = [(output_a_target_mpc, self.mpc.source, output_should_stop_mpc),
                   (self.a_cruise, LongitudinalPlanSource.cruise, cruise_should_stop),
