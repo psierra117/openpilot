@@ -65,6 +65,10 @@ class VagStalk:
     self.frames = 0
     self.enabled_at_press = False
 
+  def reset(self) -> None:
+    """The release of a held button can be missed now: don't go on repeating it"""
+    self.button, self.frames = None, 0
+
   def _get_press(self, CS, enabled: bool):
     """The button whose step is due now: on release, or repeatedly while it's held"""
     due = None

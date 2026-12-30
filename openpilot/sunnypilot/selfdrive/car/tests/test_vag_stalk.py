@@ -154,6 +154,18 @@ def test_below_the_minimum_after_a_low_speed_limit():
   assert c.press(MINUS) == 20 and c.press(RES) == 21 and c.press(PLUS) == 30
 
 
+@pytest.mark.parametrize("release_seen", [False, True])
+def test_release_missed_while_cruise_isnt_available(release_seen):
+  c = Car(kph=50)
+  c.frame(ButtonEvent(type=PLUS, pressed=True))
+  c.frames(20)
+  c.frame(available=False)
+  c.frame(*([ButtonEvent(type=PLUS, pressed=False)] if release_seen else []), available=False)
+  c.frames(500)
+  assert c.v == V_CRUISE_UNSET
+  assert c.press(PLUS) == 60
+
+
 def test_main_switch_off_forgets_the_speed():
   c = Car()
   c.press(PLUS)

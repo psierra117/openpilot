@@ -47,7 +47,8 @@ class BaseMapData(ABC):
     next_speed_limit, next_speed_limit_distance = self.get_next_speed_limit_and_distance()
 
     mapd_sp_send = messaging.new_message('liveMapDataSP')
-    mapd_sp_send.valid = self.sm['gpsLocationSP'].gpsOK
+    # also in a tunnel, as long as the position is known without GPS
+    mapd_sp_send.valid = self.sm.valid['gpsLocationSP'] and self.sm.alive['gpsLocationSP'] and self.sm['gpsLocationSP'].hasFix
     live_map_data = mapd_sp_send.liveMapDataSP
 
     live_map_data.speedLimitValid = bool(MAX_SPEED_LIMIT > speed_limit > 0)

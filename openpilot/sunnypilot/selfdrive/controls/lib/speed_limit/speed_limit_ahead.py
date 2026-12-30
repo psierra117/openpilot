@@ -2,6 +2,8 @@
 Predictive Speed Limit Assist (SpeedLimitAssistPredictive): act on the map's next speed limit before the car gets there.
 Speed Limit Assist's own rules decide whether it's applied or the driver is asked, and are unchanged.
 
+If the map doesn't have the announced lower limit afterwards, a higher one has to be confirmed (SpeedLimitResolver.confirm_raise).
+
 SpeedLimitAhead switches to a lower limit early enough to reach it at the sign, with a deceleration that depends on the
 driving personality, and to a higher one RAISE_LEAD_S before the sign. SpeedLimitBrake lets the planner brake that firmly.
 """
@@ -37,6 +39,7 @@ class SpeedLimitAhead:
     self.dt = dt
     self.limit = 0.  # the coming limit that already counts, 0 if there is none
     self.remaining = 0.  # m to its sign, negative once passed
+    self.ended = 0.  # the announced lower limit that stopped counting in this frame, also if the map now has the same
     self._limit_before = 0.
     self._unconfirmed_s = 0.
     self._passed_limit = 0.
@@ -44,14 +47,23 @@ class SpeedLimitAhead:
     self._next_distance = 0.
     self._map_age = MAP_TIMEOUT_S
 
+  @property
+  def lower_limit(self) -> float:
+    """The coming limit that already counts, if it's not a higher one"""
+    return self.limit if self._limit_before == 0. or self.limit < self._limit_before else 0.
+
   def reset(self) -> None:
+    ended = self.lower_limit
     self.__init__(self.dt)
+    self.ended = ended
 
   def update(self, v_ego: float, current: float, next_limit: float, next_distance: float, map_updated: bool, target, personality,
              ask: bool = False) -> tuple[float, float]:
     """Returns the speed limit to use and the distance to its sign. target(limit): the speed to drive at that limit.
     ask: a lower limit needs the driver's confirmation first."""
     travelled = v_ego * self.dt
+    self.ended = 0.
+    since_map = self._map_age + self.dt
     if map_updated:
       self._next, self._next_distance, self._map_age = next_limit, next_distance, 0.
     else:
@@ -62,7 +74,7 @@ class SpeedLimitAhead:
       self._passed_limit = 0.
 
     if self.limit > 0.:
-      self._track(v_ego, current, travelled, map_updated)
+      self._track(v_ego, current, travelled, map_updated, since_map)
     if self.limit == 0. and self._map_age < MAP_TIMEOUT_S:
       self._look_ahead(v_ego, current, target, COMFORT_DECEL[personality_index(personality)], ask)
 
@@ -70,14 +82,14 @@ class SpeedLimitAhead:
       return self.limit, max(0., self.remaining)
     return current, 0.
 
-  def _track(self, v_ego: float, current: float, travelled: float, map_updated: bool) -> None:
+  def _track(self, v_ego: float, current: float, travelled: float, map_updated: bool, since_map: float) -> None:
     self.remaining -= travelled
     # the last meters only count what was driven: behind the sign the map's distance to it grows again
     if map_updated and self._next == self.limit and NEAR_SIGN_M < self.remaining and self._next_distance <= self.remaining + 30.:
       self.remaining = self._next_distance
       self._unconfirmed_s = 0.
-    else:
-      self._unconfirmed_s += self.dt
+    elif map_updated:  # a map that says nothing doesn't say that the sign is gone
+      self._unconfirmed_s += min(since_map, 1.5)
 
     moved_on = current > 0. and current != self._limit_before
     turned_off = self.remaining > NEAR_SIGN_M and self._unconfirmed_s > MAP_TIMEOUT_S
@@ -85,6 +97,7 @@ class SpeedLimitAhead:
     if passed:
       self._passed_limit = self.limit
     if moved_on or turned_off or passed:
+      self.ended = self.lower_limit
       self.limit = 0.
 
   def _look_ahead(self, v_ego: float, current: float, target, decel: float, ask: bool) -> None:

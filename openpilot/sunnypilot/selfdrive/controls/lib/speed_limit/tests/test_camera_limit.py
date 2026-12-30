@@ -1,5 +1,6 @@
 """The driver, the set speed (card's code), the resolver and Speed Limit Assist together, frame by frame"""
 import json
+import math
 import random
 from types import SimpleNamespace
 
@@ -35,11 +36,13 @@ class FakeSubMaster(dict):
   def __init__(self):
     super().__init__({
       "carStateSP": SimpleNamespace(speedLimit=0.), "carState": SimpleNamespace(vCruiseCluster=0.),
+      "selfdriveStateSP": SimpleNamespace(buttonsPressed=0), "controlsState": SimpleNamespace(curvature=0.),
       "liveMapDataSP": SimpleNamespace(speedLimit=0., speedLimitValid=False, speedLimitAhead=0., speedLimitAheadValid=False,
                                        speedLimitAheadDistance=0., roadName=""),
       "selfdriveState": selfdrive_state("standard"), "gpsLocation": SimpleNamespace(unixTimestampMillis=1e15), SERVICE: b"{}"})
     self.logMonoTime = {SERVICE: 0, "liveMapDataSP": 0}
     self.seen = {SERVICE: False}
+    self.valid, self.alive = {"liveMapDataSP": True}, {"liveMapDataSP": True}
 
 
 @pytest.fixture(autouse=True)
@@ -108,10 +111,11 @@ class Drive:
     # as in LongitudinalPlannerSP.update_targets
     self.resolver.update(v_ego, self.sm, self.camera, self.sla)
     if self.camera:
-      self.camera.hand_over(self.resolver, self.sla)
+      self.camera.hand_over(self.sm, self.resolver, self.sla)
     has_limit = self.resolver.speed_limit_valid or self.resolver.speed_limit_last_valid
     self.sla.update(self.enabled, False, v_ego, 0., self.set_speed * CV.KPH_TO_MS, self.resolver.speed_limit, self.resolver.speed_limit_final_last,
-                    has_limit, self.resolver.distance, EventsSP(), self.camera.force_confirm if self.camera else False)
+                    has_limit, self.resolver.distance, EventsSP(),
+                    self.resolver.confirm_raise or bool(self.camera and self.camera.force_confirm))
     # card
     plan = custom.LongitudinalPlanSP.new_message()
     plan.speedLimit.resolver = {"speedLimitValid": self.resolver.speed_limit_valid, "speedLimitLastValid": self.resolver.speed_limit_last_valid,
@@ -122,7 +126,9 @@ class Drive:
     if self.enabled:
       self.card.update_speed_limit_assist_v_cruise_non_pcm()
       self.set_speed = float(self.card.v_cruise_kph)
-    plan.speedLimit.camera.reactions = [{"id": i, "reaction": r} for i, r in (self.camera.reactions if self.camera else ())]
+    if self.camera:
+      self.camera.publish(plan.speedLimit.camera, self.resolver, self.sla)
+    self.plan = plan
     self.states.append(self.sla.state)
     self.set_speeds.append(self.set_speed)
     self.frame += 1
@@ -436,15 +442,40 @@ def test_an_error_turns_only_the_camera_off(confirmed):
   d.camera.broken = True
   for limit in (100, 80, 120):
     d.map(limit)
-    for _ in range(200):
+    for _ in range(40):
       d.step()
+    assert d.asks == (confirmed and limit == 100)  # only the first one after the camera's limit
     if d.asks:
-      assert confirmed and limit == 100  # only the first one after the camera's limit
+      assert d.set_speed == 80
       d.press(Button.accelCruise)
-      for _ in range(40):
-        d.step()
+    for _ in range(160):
+      d.step()
     assert d.set_speed == limit
   assert not d.camera.force_confirm
+
+
+@pytest.mark.parametrize("func", ["_update", "_hand_over", "_not_chosen", "_publish"])
+@pytest.mark.parametrize("confirmed", [False, True])
+def test_no_error_reaches_plannerd(mocker, func, confirmed):
+  d = Drive(100)
+  if confirmed:
+    d.sign(70)
+    d.run(2.)
+    d.press(Button.decelCruise)
+    d.run(3.)
+  before = d.set_speed
+  assert before == (70 if confirmed else 100)
+  d.sign(80)
+  d.run(2.)
+  assert d.asked_for == 80 and d.plan.speedLimit.camera.offerId
+  mocker.patch.object(d.camera, func, side_effect=RuntimeError)
+  if func == "_not_chosen":
+    d.camera.not_chosen(d.resolver, d.sla)
+  for _ in range(20):
+    d.step()
+    assert d.set_speed == before  # nobody confirmed anything
+  assert d.camera.broken and d.camera.limit == 0. and d.plan.speedLimit.camera.offerId == 0
+  assert round(d.resolver.speed_limit * 3.6) == 100 and d.asks == confirmed
 
 
 def test_the_limit_in_use_during_an_offer():
@@ -468,6 +499,246 @@ def test_stops_without_messages():
   assert d.reaction(sign) == ["shown"] and not d.camera.pending
 
 
+def confirmed_drive(map_limit=100, limit=80, **kwargs):
+  d = Drive(map_limit, **kwargs)
+  d.sign(limit)
+  d.run(2.)
+  assert d.asked_for == limit
+  d.press(Button.decelCruise if limit < d.set_speed else Button.accelCruise)
+  d.run(1.)
+  assert d.set_speed == limit
+  return d
+
+
+def test_map_data_priority_asks_when_the_map_comes_back():
+  d = Drive(100, policy=Policy.map_data_priority)
+  d.map(0)
+  d.run(2.)
+  d.sign(80)
+  d.run(2.)
+  d.press(Button.decelCruise)
+  d.run(3.)
+  assert d.set_speed == 80
+  d.map(100)
+  d.run(3.)
+  assert d.asked_for == 100 and set(d.set_speeds) == {80}
+
+
+def test_combined_never_goes_back_up_to_the_camera():
+  d = confirmed_drive(120, 80)
+  d.map(70)
+  d.run(2.)
+  assert d.asked_for == 70
+  d.press(Button.decelCruise)
+  d.run(2.)
+  assert d.set_speed == 70
+  d.map(0)
+  d.run(10.)
+  assert set(d.set_speeds) == {70}
+
+
+@pytest.mark.parametrize("func", ["_update", "_hand_over", "_publish"])
+def test_error_after_the_confirmed_limit_ended_during_an_offer(mocker, func):
+  d = confirmed_drive(120, 100)
+  d.run(5.)
+  d.sign(80)
+  d.run(1.5)
+  assert d.asked_for == 80
+  d.map(120, "A 2")
+  d.step()
+  assert d.camera.accepted is None and d.camera.offer
+  mocker.patch.object(d.camera, func, side_effect=RuntimeError)
+  for _ in range(60):
+    d.step()
+  assert d.camera.broken and d.set_speed == 100
+
+
+def turn(d, seconds=3., degrees=90.):
+  d.sm["controlsState"].curvature = math.radians(degrees) / seconds / (d.speed / 3.6)
+  d.run(seconds)
+  d.sm["controlsState"].curvature = 0.
+
+
+def test_turned_off_shortly_after_the_sign():
+  d = confirmed_drive(100, 80, policy=Policy.car_state_priority, speed=30)
+  turn(d)
+  assert d.camera.accepted
+  d.map(50, "Side Street")
+  d.run(2.)
+  assert d.asked_for == 50 and d.camera.accepted is None
+  # the sign behind the junction, before the map knows the new road
+  d = Drive(100, policy=Policy.car_state_priority)
+  d.speed = 30
+  turn(d)
+  d.sign(80)
+  d.run(2.)
+  d.press(Button.decelCruise)
+  d.run(1.)
+  d.map(50, "Side Street")
+  d.run(2.)
+  assert d.camera.accepted and d.set_speed == 80
+
+
+def test_turned_off_while_asking():
+  d = Drive(100)
+  sign = d.sign(80)
+  d.speed = 30
+  d.run(1.5)
+  assert d.asked_for == 80
+  turn(d, 2.)
+  d.map(100, "Side Street")
+  d.run(1.)
+  assert not d.asks and d.reaction(sign) == ["shown"]
+
+
+def test_car_state_only_ignores_the_map():
+  d = confirmed_drive(100, 80, policy=Policy.car_state_only)
+  d.run(5.)
+  d.sign(0, "end")
+  d.run(5.)
+  assert not d.asks and d.set_speed == 80
+  d.sign(60)
+  d.run(3.)
+  assert d.asked_for == 60
+  d = Drive(70, set_speed=100, policy=Policy.car_state_only)
+  d.sign(70)
+  d.run(3.)
+  assert d.asked_for == 70
+
+
+def test_next_sign_while_asking():
+  d = Drive(80, policy=Policy.car_state_priority)
+  first = d.sign(100)
+  d.run(2.)
+  assert d.asked_for == 100
+  second = d.sign(60)
+  d.run(0.3)
+  assert not d.asks and d.reaction(first) == ["superseded"]
+  d.run(2.)
+  assert d.asked_for == 60 and d.set_speed == 80
+  d.sign(60)  # the same one on the next mast
+  d.run(1.)
+  assert d.asked_for == 60
+  d.run(20.)
+  assert not d.asks and d.reaction(second) == ["expired"] and set(d.set_speeds) == {80}
+
+
+def test_a_button_held_since_before_the_question_isnt_an_answer():
+  d = Drive(80, policy=Policy.car_state_priority)
+  d.sm["selfdriveStateSP"].buttonsPressed = 1 << Button.accelCruise
+  sign = d.sign(120)
+  while not d.asks:
+    d.step()
+  d.run(0.1)
+  d.sm["selfdriveStateSP"].buttonsPressed = 0
+  d.toggle ^= 1 << Button.accelCruise
+  d.run(1.)
+  assert d.asked_for == 120 and d.set_speed == 80
+  d.press(Button.accelCruise)  # and now the answer
+  d.run(1.)
+  assert d.set_speed == 120 and d.reaction(sign) == ["accepted"]
+
+
+def test_the_last_drives_position_isnt_used():
+  d = Drive(100)
+  d.sm.valid["liveMapDataSP"] = False
+  d.run(9.)
+  assert d.resolver.speed_limit > 0
+  d.run(2.)
+  assert d.resolver.speed_limit == 0 and d.set_speed == 100
+  sign = d.sign(100)  # what the map says doesn't count either
+  d.run(1.)
+  assert d.reaction(sign) != ["map_agrees"]
+
+
+def test_announced_limit_that_doesnt_come():
+  d = Drive(100)
+  data = d.sm["liveMapDataSP"]
+  data.speedLimitAhead, data.speedLimitAheadValid, data.speedLimitAheadDistance = 70 / 3.6, True, 100.
+  d.run(3.)
+  assert d.set_speed == 70
+  data.speedLimitAheadValid = False
+  d.run(15.)
+  assert set(d.set_speeds) == {70} and State.preActive in d.states  # asked, not raised by itself
+
+
+def announced_drive(limit, **kwargs):
+  """The map's announced limit already counts"""
+  d = Drive(100, **kwargs)
+  data = d.sm["liveMapDataSP"]
+  data.speedLimitAhead, data.speedLimitAheadValid, data.speedLimitAheadDistance = limit / 3.6, True, 200.
+  d.step()
+  while d.set_speed != limit:
+    data.speedLimitAheadDistance -= d.set_speed / 3.6 * DT_MDL
+    d.step()
+  return d, data
+
+
+def test_announced_limit_lost_without_gps():
+  d, data = announced_drive(70, speed=10)
+  d.sm.valid["liveMapDataSP"] = False
+  d.run(12.)
+  assert d.resolver.speed_limit == 0
+  data.speedLimitAheadValid, d.sm.valid["liveMapDataSP"] = False, True
+  d.run(3.)
+  assert d.asked_for == 100 and set(d.set_speeds) == {70}
+  d.press(Button.accelCruise)
+  d.run(1.)
+  assert d.set_speed == 100
+  d.map(120)
+  d.run(1.)
+  assert d.set_speed == 120  # asked only once
+
+
+@pytest.mark.parametrize("gap", [4, 12, 20])
+def test_announced_limit_lost_in_a_gap_of_the_map(gap):
+  d, data = announced_drive(70)
+  data.speedLimitAheadValid = False
+  d.map(0)
+  d.run(gap)
+  assert set(d.set_speeds) == {70}
+  d.map(100)
+  d.run(3.)
+  assert d.asked_for == 100 and set(d.set_speeds) == {70}
+
+
+def test_announced_limit_lost_while_asking_about_a_sign():
+  d, data = announced_drive(80, policy=Policy.car_state_priority)
+  d.run(1.5)
+  d.sign(60)
+  d.run(1.5)
+  assert d.asked_for == 60
+  data.speedLimitAheadValid = False
+  d.run(15.)
+  assert set(d.set_speeds) == {80} and not d.asks
+
+
+def test_a_press_before_the_map_gives_up_isnt_an_answer():
+  d, data = announced_drive(70)
+  data.speedLimitAheadValid = False
+  while not d.resolver.confirm_raise:
+    d.toggle ^= 1 << Button.accelCruise
+    d.step()
+  d.run(1.)
+  assert d.asked_for == 100 and d.set_speed == 70
+
+
+def test_sign_that_starts_further_ahead_doesnt_end_the_question():
+  d = Drive(100)
+  first = d.sign(60)
+  d.run(2.)
+  d.sign(80, distance=400)
+  d.run(1.)
+  assert d.asked_for == 60 and not d.reaction(first)
+
+
+def test_car_state_only_keeps_the_limit_the_map_has_too():
+  d = confirmed_drive(100, 80, policy=Policy.car_state_only)
+  d.map(80)
+  d.run(5.)
+  assert round(d.resolver.speed_limit * 3.6) == 80 and set(d.states) == {State.active}
+
+
 def random_drive(d, rng, map_limit, seconds, signs=True, presses=True, other_limits=()):
   """Every second something can happen. Returns the frames of the driver's button presses"""
   pressed, start = [], d.frame
@@ -488,6 +759,8 @@ def random_drive(d, rng, map_limit, seconds, signs=True, presses=True, other_lim
       pressed.append(d.frame - start)
     elif event < 0.42:
       d.enabled = not d.enabled
+    if rng.random() < 0.05:
+      d.sm["controlsState"].curvature = rng.choice([0., 0.03])
     speeds, states = d.set_speeds, d.states
     d.run(1.)
     d.set_speeds, d.states = speeds + d.set_speeds, states + d.states
@@ -506,6 +779,51 @@ def test_the_camera_never_changes_the_speed_without_a_button(seed):
   changes = [i for i in range(1, len(d.set_speeds)) if d.set_speeds[i] != d.set_speeds[i - 1]]
   assert len(d.camera.reactions) == 8 and changes
   assert not [(i, d.set_speeds[i - 1], d.set_speeds[i]) for i in changes if not any(0 <= i - p <= 6 for p in pressed)]
+
+
+class UnreliableMap:
+  """Announces lower limits that come, vanish, or are never reached, and loses GPS. The current limit is always the same one or unknown"""
+  def __init__(self, d, rng, map_limit):
+    self.d, self.rng, self.map_limit, self.no_gps, self.distance = d, rng, map_limit, 0, None
+
+  def second(self):
+    d, rng, data = self.d, self.rng, self.d.sm["liveMapDataSP"]
+    self.no_gps -= 1
+    if self.no_gps < -10 and rng.random() < 0.04:
+      self.no_gps = rng.randint(5, 20)
+    d.sm.valid["liveMapDataSP"] = self.no_gps <= 0
+    if self.distance is None:
+      if rng.random() < 0.15:
+        self.distance = rng.choice([80., 200., 400.])
+        data.speedLimitAhead = rng.choice([x for x in (30, 50, 60, 70, 80, 100) if x < self.map_limit]) / 3.6
+    else:
+      self.distance -= (d.speed or d.set_speed) / 3.6
+      if self.distance < -rng.choice([0., 50., 300.]) or rng.random() < 0.05:
+        self.distance = None
+    data.speedLimitAheadValid, data.speedLimitAheadDistance = self.distance is not None, abs(self.distance or 0.)
+
+
+@pytest.mark.parametrize("seed", range(40))
+@pytest.mark.parametrize("camera", [True, False])
+def test_an_unreliable_map_never_raises_the_speed_without_a_button(seed, camera):
+  rng = random.Random(seed)
+  map_limit = rng.choice([70, 100, 120])
+  d = Drive(map_limit, policy=rng.choice([Policy.combined, Policy.map_data_priority, Policy.car_state_priority, Policy.map_data_only]))
+  if not camera:
+    d.camera = None
+  unreliable, pressed, speeds, lowered = UnreliableMap(d, rng, map_limit), [], [], 0
+  for _ in range(200):
+    unreliable.second()
+    if not d.enabled and rng.random() < 0.5:
+      d.enabled = True
+    d.speed = rng.choice([None, None, None, 15, 40, 90])
+    start, d.set_speeds, d.states = len(speeds), [], []
+    pressed += [start + p for p in random_drive(d, rng, map_limit, 1, signs=camera)]
+    speeds += d.set_speeds
+  for i in range(1, len(speeds)):
+    lowered += speeds[i] < speeds[i - 1]
+    assert speeds[i] <= speeds[i - 1] or any(0 <= i - p <= 6 for p in pressed), (i, speeds[i - 1], speeds[i])
+  assert lowered
 
 
 @pytest.mark.parametrize("seed", range(10))

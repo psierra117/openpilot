@@ -70,6 +70,7 @@ class VCruiseHelper(VCruiseHelperSP):
           self.v_cruise_cluster_kph = -1
     else:
       self.update_speed_lock(CS, False, is_metric)
+      self.vag_stalk.reset()
       self.v_cruise_kph = V_CRUISE_UNSET
       self.v_cruise_cluster_kph = V_CRUISE_UNSET
 

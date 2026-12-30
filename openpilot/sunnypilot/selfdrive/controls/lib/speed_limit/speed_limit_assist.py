@@ -52,7 +52,7 @@ class SpeedLimitAssist:
   v_ego: float
   a_ego: float
   v_offset: float
-  _force_confirm = False  # Traffic Sign Recognition
+  _force_confirm = False
 
   def __init__(self, CP: car.CarParams, CP_SP: custom.CarParamsSP):
     self.params = Params()
@@ -93,6 +93,7 @@ class SpeedLimitAssist:
     self._plus_hold = 0.
     self._minus_hold = 0.
     self._release_toggle_prev = 0
+    self._held_before = 0
 
     # TODO-SP: SLA's own output_a_target for planner
     # Solution functions mapped to respective states
@@ -150,6 +151,7 @@ class SpeedLimitAssist:
   def update_buttons(self, release_toggle: int) -> None:
     released = self._release_toggle_prev ^ release_toggle
     self._release_toggle_prev = release_toggle
+    released, self._held_before = released & ~self._held_before, self._held_before & ~released
     if not released:
       return
     now = time.monotonic()
@@ -158,8 +160,10 @@ class SpeedLimitAssist:
     if any((released >> b) & 1 for b in CRUISE_BUTTONS_MINUS):
       self._minus_hold = max(self._minus_hold, now + CRUISE_BUTTON_CONFIRM_HOLD)
 
-  def forget_buttons(self) -> None:
+  def forget_buttons(self, held: int) -> None:
+    """Pressed before the question: not an answer to it, neither is releasing the buttons that are still held"""
     self._plus_hold = self._minus_hold = 0.
+    self._held_before = held
 
   def _get_button_release(self, req_plus: bool, req_minus: bool) -> bool:
     now = time.monotonic()
@@ -196,7 +200,7 @@ class SpeedLimitAssist:
 
   @property
   def apply_confirm_speed_threshold(self) -> bool:
-    # limits read by the camera, and the map's limit after one of them
+    # limits read by the camera, the map's limit after one of them, or when it gave up on a lower limit it had announced
     if self._force_confirm and self._speed_limit > 0.:
       return True
 
@@ -399,6 +403,8 @@ class SpeedLimitAssist:
     self._speed_limit_final_last = speed_limit_final_last
     self._distance = distance
     self._force_confirm = force_confirm
+    if self.speed_limit_changed:
+      self._plus_hold = self._minus_hold = 0.  # pressed before the question: not an answer to it
 
     self.update_params()
     self.update_calculations(v_cruise_cluster)

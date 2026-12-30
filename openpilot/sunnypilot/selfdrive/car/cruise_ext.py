@@ -78,6 +78,8 @@ class VCruiseHelperSP:
 
   def read_custom_set_speed_params(self) -> None:
     self.vag_stalk_enabled = vag_stalk_enabled(self.CP, self.params)
+    if not self.vag_stalk_enabled:
+      self.vag_stalk.reset()
     self.custom_acc_enabled = self.params.get_bool("CustomAccIncrementsEnabled")
     self.short_increment = self.params.get("CustomAccShortPressIncrement", return_default=True)
     self.long_increment = self.params.get("CustomAccLongPressIncrement", return_default=True)

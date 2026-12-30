@@ -74,13 +74,13 @@ class LongitudinalPlannerSP:
 
     # Speed Limit Resolver
     self.resolver.update(v_ego, sm, self.camera_limit, self.sla)
-    self.camera_limit.hand_over(self.resolver, self.sla)
+    self.camera_limit.hand_over(sm, self.resolver, self.sla)
 
     # Speed Limit Assist
     has_speed_limit = self.resolver.speed_limit_valid or self.resolver.speed_limit_last_valid
     self.sla.update(long_enabled, long_override, v_ego, a_ego, v_cruise_cluster, self.resolver.speed_limit,
                     self.resolver.speed_limit_final_last, has_speed_limit, self.resolver.distance, self.events_sp,
-                    self.camera_limit.force_confirm)
+                    self.camera_limit.force_confirm or self.resolver.confirm_raise)
 
     targets = {
       LongitudinalPlanSource.cruise: (v_cruise, a_ego),
@@ -158,9 +158,7 @@ class LongitudinalPlannerSP:
     assist.active = self.sla.is_active
     assist.vTarget = float(self.sla.output_v_target)
     assist.aTarget = float(self.sla.output_a_target)
-    camera = speedLimit.camera
-    camera.offerId = self.camera_limit.offer.id if self.camera_limit.offer else 0
-    camera.reactions = [{"id": sign_id, "reaction": reaction} for sign_id, reaction in self.camera_limit.reactions]
+    self.camera_limit.publish(speedLimit.camera, self.resolver, self.sla)
 
     # E2E Alerts
     e2eAlerts = longitudinalPlanSP.e2eAlerts
