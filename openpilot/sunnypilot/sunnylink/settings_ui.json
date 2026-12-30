@@ -1663,7 +1663,7 @@
               "key": "StandstillBrakeAlert",
               "widget": "toggle",
               "title": "Standstill Brake Alert",
-              "description": "Turn this on if your car shows an ACC error while standing behind another car. A chime and an on-screen alert ask you to press the brake 1.5 seconds after sunnypilot stopped the car. This affects ACC with Follow to Stop, which can't hold the car at a standstill. It is only a notification, it doesn't hold the car. On PQ platform cars this is still to be tested.",
+              "description": "Turn this on if your car shows an ACC error while standing behind another car. A chime and an on-screen alert ask you to press the brake while sunnypilot stops the car, and it can only be resumed once the car rolls or you press the gas. This affects ACC with Follow to Stop, which can't hold the car at a standstill. The alert doesn't hold the car either. On PQ platform cars this is still to be tested.",
               "visibility": [
                 {
                   "type": "any",

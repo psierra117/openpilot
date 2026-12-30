@@ -9,8 +9,9 @@ from openpilot.cereal import messaging
 from openpilot.common.params import Params
 from openpilot.sunnypilot import tsr
 from openpilot.sunnypilot.tsr import Mode, compiler, networks, tsrd
-from openpilot.sunnypilot.tsr.rules import CHARACTERS, CLASSES, SUPPLEMENTARY, Detection, SignTracker
+from openpilot.sunnypilot.tsr.rules import CHARACTERS, CLASSES, SUPPLEMENTARY, Detection, Plausibility, Sign, SignTracker
 from openpilot.sunnypilot.tsr.sign_log import SignLog
+from openpilot.sunnypilot.tsr.tsrd import UNREADABLE_LENGTH_M, to_message
 from openpilot.sunnypilot.tsr.vision import HEIGHT, STRIDE, WIDTH, Frame, find_signs, read_length, read_signs, to_meters
 from openpilot.system.manager.process_config import managed_processes, traffic_sign_recognition
 
@@ -271,3 +272,37 @@ def test_errors_dont_end_the_process(mocker, tmp_path):
   with pytest.raises(KeyboardInterrupt):
     tsrd.main()
   assert recognize.call_count == tsrd.MAX_ERRORS and "TSR disabled" in next(tmp_path.glob("*.txt")).read_text()
+
+
+def limit_sign(limit, kind="limit", **extra):
+  return Sign(0., kind, limit, 1., 60., **extra)
+
+
+@pytest.mark.parametrize("before,limit,map_limit,kph,plausible", [
+  (0, 30, 120, 120, False), (120, 30, 0, 120, False), (0, 30, 0, 120, False), (120, 60, 120, 120, False),
+  (120, 80, 120, 120, True), (0, 60, 100, 100, True), (100, 50, 100, 100, True), (0, 80, 145, 145, True),
+  (120, 40, 120, 75, True),  # slowed down for the exit
+  (60, 30, 120, 90, True),  # after a 60 the map is wrong
+])
+def test_plausibility(before, limit, map_limit, kph, plausible):
+  p = Plausibility()
+  if before:
+    p.limit = before
+  assert p.check(limit_sign(limit), map_limit, kph) == plausible
+
+
+def test_plausibility_follows_the_steps_and_forgets():
+  p = Plausibility()
+  assert all(p.check(limit_sign(limit), 120, 115) for limit in (100, 80, 60))
+  assert p.check(limit_sign(0, "end"), 120, 115)
+  assert not p.check(limit_sign(60), 120, 115)  # nothing in between any more
+  assert p.check(limit_sign(80), 120, 115) and p.check(limit_sign(60, second=True), 120, 115) and p.limit == 80
+  p.drive(2100.)
+  assert not p.check(limit_sign(50), 120, 115)
+
+
+def test_length_and_plausibility_are_in_the_message():
+  msg = to_message(limit_sign(30, supplementary=("length",)), 1, plausible=False)
+  assert msg["has_length"] and msg["implausible"] and msg["length"] == UNREADABLE_LENGTH_M
+  msg = to_message(limit_sign(80), 1)
+  assert not msg["has_length"] and not msg["implausible"]

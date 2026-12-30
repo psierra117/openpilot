@@ -17,7 +17,7 @@ from openpilot.common.constants import CV
 from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
 from openpilot.sunnypilot.tsr import SERVICE, get_mode
-from openpilot.sunnypilot.tsr.rules import NO_SPEED, Sign, SignTracker
+from openpilot.sunnypilot.tsr.rules import NO_SPEED, Plausibility, Sign, SignTracker
 from openpilot.sunnypilot.tsr.sign_log import SignLog
 from openpilot.sunnypilot.tsr.vision import HEIGHT, WIDTH, Frame, read_signs
 
@@ -31,7 +31,7 @@ UNREADABLE_LENGTH_M = 300  # "for the next ? m" below a low limit
 LOW_LIMIT = 30
 
 
-def to_message(sign: Sign, sign_id: int) -> dict:
+def to_message(sign: Sign, sign_id: int, plausible: bool = True) -> dict:
   extra = set(sign.supplementary)
   length, distance = 0, 0
   if "distance" in extra:
@@ -40,7 +40,8 @@ def to_message(sign: Sign, sign_id: int) -> dict:
     length = sign.length or (UNREADABLE_LENGTH_M if sign.limit <= LOW_LIMIT else 0)
   return {"id": sign_id, "kind": sign.kind, "limit": sign.limit, "t": round(sign.t, 2), "agreement": round(sign.agreement, 2), "second": sign.second,
           "time": bool(extra & {"time", "days"}), "wet": "wet" in extra, "uncertain": bool(extra & {"trucks", "arrow", "other"}),
-          "length": length, "distance": distance, "left": sign.left, "both_sides": sign.both_sides, "other_lane": sign.other_lane,
+          "length": length, "has_length": "length" in extra, "distance": distance, "implausible": not plausible,
+          "left": sign.left, "both_sides": sign.both_sides, "other_lane": sign.other_lane,
           "overhead": sign.overhead}
 
 
@@ -80,10 +81,10 @@ class Reporter:
     self.logged: set[tuple[int, str]] = set()
     self.last_id = 0
 
-  def add(self, sign: Sign, now: float, where: str, map_limit: int, set_speed: int) -> None:
+  def add(self, sign: Sign, now: float, where: str, map_limit: int, set_speed: int, plausible: bool = True) -> None:
     if sign.kind in NO_SPEED:
       return
-    entry = (where, str(sign.limit) if sign.limit else sign.kind, map_limit, set_speed, log_extras(sign), now)
+    entry = (where, str(sign.limit) if sign.limit else sign.kind, map_limit, set_speed, log_extras(sign) + ([] if plausible else ["implausible"]), now)
     if sign.kind == "unclear":
       self._write(entry, "ignored")
       return
@@ -91,7 +92,7 @@ class Reporter:
       self._write(entry, "ignored")
       return
     self.last_id = max(self.last_id + 1, int(now * 1e3))  # also increases when the process starts again
-    self.recent.append(to_message(sign, self.last_id))
+    self.recent.append(to_message(sign, self.last_id, plausible))
     if sign.kind == "limit":
       self.open[self.last_id] = entry
     else:
@@ -99,6 +100,8 @@ class Reporter:
 
   def _write(self, entry: tuple, reaction: str) -> None:
     where, camera, map_limit, set_speed, extras, _ = entry
+    if reaction == "shown" and "implausible" in extras:
+      reaction = "not_shown"
     self.log.sign(where, camera, map_limit, set_speed, reaction, extras)
 
   def react(self, reactions: list[tuple[int, str]], now: float) -> None:
@@ -129,14 +132,14 @@ def recognize(params: Params, log: SignLog) -> None:
   start = time.monotonic()
   setup_tinygrad()
   networks = Networks()
-  tracker, reporter, places = SignTracker(), Reporter(log), Places()
+  tracker, plausibility, reporter, places = SignTracker(), Plausibility(), Reporter(log), Places()
   pm = messaging.PubMaster([SERVICE])
   sm = messaging.SubMaster(SUBSCRIBED)
   camera = VisionIpcClient("camerad", VisionStreamType.VISION_STREAM_NARROW_ROAD, True)  # only the newest picture
   route = ""
   log.message(f"TSR started, {get_mode(params).name}, networks loaded in {time.monotonic() - start:.1f} s")
 
-  ms, next_t, pictures, slow = 0., 0., 0, 0
+  ms, next_t, last_t, pictures, slow = 0., 0., 0., 0, 0
   try:
     while True:
       if not camera.is_connected() and not camera.connect(False):
@@ -167,8 +170,11 @@ def recognize(params: Params, log: SignLog) -> None:
       map_data = sm["liveMapDataSP"]
       map_limit = round(map_data.speedLimit * CV.MS_TO_KPH) if sm.alive["liveMapDataSP"] and sm.valid["liveMapDataSP"] and map_data.speedLimitValid else 0
       set_speed = round(min(sm["carState"].vCruiseCluster, 255.))
+      plausibility.drive((v or 0.) * min(t - last_t, 1.))
+      last_t = t
       for sign in tracker.update(detections, t, v):
-        reporter.add(sign, t, places.at(sign.t), map_limit, 0 if set_speed == 255 else set_speed)
+        reporter.add(sign, t, places.at(sign.t), map_limit, 0 if set_speed == 255 else set_speed,
+                     plausibility.check(sign, map_limit, (v or 0.) * CV.MS_TO_KPH))
       reporter.react([(r.id, r.reaction) for r in sm["longitudinalPlanSP"].speedLimit.camera.reactions], t)
 
       msg = messaging.new_message(None, valid=True)

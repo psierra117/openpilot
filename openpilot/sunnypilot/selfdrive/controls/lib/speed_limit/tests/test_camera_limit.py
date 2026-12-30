@@ -115,7 +115,7 @@ class Drive:
     has_limit = self.resolver.speed_limit_valid or self.resolver.speed_limit_last_valid
     self.sla.update(self.enabled, False, v_ego, 0., self.set_speed * CV.KPH_TO_MS, self.resolver.speed_limit, self.resolver.speed_limit_final_last,
                     has_limit, self.resolver.distance, EventsSP(),
-                    self.resolver.confirm_raise or bool(self.camera and self.camera.force_confirm))
+                    self.resolver.force_confirm or bool(self.camera and self.camera.force_confirm))
     # card
     plan = custom.LongitudinalPlanSP.new_message()
     plan.speedLimit.resolver = {"speedLimitValid": self.resolver.speed_limit_valid, "speedLimitLastValid": self.resolver.speed_limit_last_valid,
@@ -842,3 +842,48 @@ def test_without_assist_nothing_is_different(seed, mode):
       drives.append((signs, d.frame, d.set_speed, d.sla.state, d.resolver.speed_limit, tuple(d.set_speeds)))
   half = len(drives) // 2
   assert [x[1:] for x in drives[:half]] == [x[1:] for x in drives[half:]]
+
+
+def test_an_implausible_sign_is_only_offered_once_the_car_is_slow():
+  d = Drive(120)
+  sign = d.sign(30, implausible=True, both_sides=True)
+  d.run(3.)
+  assert State.preActive not in d.states and d.camera.offer is None
+  d.speed = 45
+  d.run(1.)
+  assert d.camera.offer is not None and d.camera.offer.id == sign
+
+
+def test_a_declined_limit_isnt_offered_again_at_the_repeated_signs():
+  d = Drive(120)
+  d.sign(100)
+  d.run(8.)
+  assert State.preActive in d.states
+  for _ in range(4):
+    d.run(15.)  # 500 m
+    d.sign(100)
+    d.run(2.)
+    assert State.preActive not in d.states
+
+
+@pytest.mark.parametrize("limit,asks", [(30, False), (70, True), (80, False)])
+def test_large_steps_of_the_map(limit, asks):
+  d = Drive(120)
+  d.map(limit)
+  d.run(2.)
+  assert (d.sla.state == State.preActive) == asks
+  assert d.set_speed == (80 if limit == 80 else 120)
+
+
+def test_the_maps_wrong_limit_doesnt_end_the_cameras():
+  d = Drive(100, set_speed=100)
+  d.sign(90)
+  d.run(1.)
+  d.press(Button.decelCruise)
+  d.run(2.)
+  assert d.camera.accepted is not None
+  d.speed = 90
+  d.run(12.)
+  d.map(30)
+  d.run(3.)
+  assert d.camera.accepted is not None and d.set_speed == 90

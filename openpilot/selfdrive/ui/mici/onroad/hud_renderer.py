@@ -100,6 +100,7 @@ class HudRenderer(Widget):
     self._chestnut_fade_time: float = 0
 
     self._can_draw_top_icons = True
+    self._can_draw_signs = True
     self._show_wheel_critical = False
 
     self._font_bold: rl.Font = gui_app.font(FontWeight.BOLD)
@@ -131,9 +132,10 @@ class HudRenderer(Widget):
   def set_torque_bar_hidden(self, hidden: bool):
     self._torque_bar.set_hidden(hidden)
 
-  def set_can_draw_top_icons(self, can_draw_top_icons: bool):
-    """Set whether to draw the top part of the HUD."""
-    self._can_draw_top_icons = can_draw_top_icons
+  def set_can_draw_top_icons(self, can_draw_top_icons: bool, set_speed: bool = True):
+    """Set whether to draw the top part of the HUD. set_speed: False while the speed limit sign says it"""
+    self._can_draw_signs = can_draw_top_icons
+    self._can_draw_top_icons = can_draw_top_icons and set_speed
 
   def drawing_top_icons(self) -> bool:
     # whether we're drawing any top icons currently

@@ -33,7 +33,7 @@ class HudRendererSP(HudRenderer):
 
   def _render(self, rect: rl.Rectangle) -> None:
     super()._render(rect)
-    top_hidden = self.drawing_top_icons() or not self._can_draw_top_icons
+    top_hidden = self.drawing_top_icons() or not self._can_draw_signs
     self.speed_limit_ahead_sign.render(rect, top_hidden, _draw_text)
     self.secure_area_shield.render(rect, top_hidden)
     self.blind_spot_indicators.render(rect)

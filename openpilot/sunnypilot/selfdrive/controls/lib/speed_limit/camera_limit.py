@@ -31,7 +31,7 @@ MAP_AHEAD_M = 200.  # the map has the same limit this near ahead: it's the same 
 MAP_LAG_M = 200.  # the map can notice the sign later than the camera
 ROAD_LAG_M = 100.
 TURN = math.radians(45.)  # since the sign, onto another road: it was for the old one
-DECLINED_M = 500.  # the same limit again, for example on the other side or behind the junction
+DECLINED_M = 1000.  # the same limit again: on the other side, behind the junction, or repeated (every 400 to 760 m)
 OVERRIDE_S = 15.  # another set speed this soon after confirming: the driver changed their mind
 RAISE_AGREEMENT = 0.85  # a higher limit needs surer pictures than a lower one
 # exit: 40 beside the motorway while passing with 120. Only believed once the driver really slows down
@@ -167,6 +167,8 @@ class CameraLimit:
     step = v_ego * dt
     map_data, map_known = sm['liveMapDataSP'], resolver.map_known
     current = round(map_data.speedLimit * CV.MS_TO_KPH) if map_known and map_data.speedLimitValid else 0
+    if current and not resolver.plausible(map_data.speedLimit):
+      current = 0
     ahead = round(map_data.speedLimitAhead * CV.MS_TO_KPH) if map_known and map_data.speedLimitAheadValid and \
       map_data.speedLimitAheadDistance < MAP_AHEAD_M else 0
     # carState.yawRate stays 0 on MQB cars
@@ -274,7 +276,7 @@ class CameraLimit:
     now = held or self.map_limit or kph
     at_exit = not data["both_sides"] and not data["overhead"] and sign.limit <= EXIT_MAX and now - sign.limit >= EXIT_STEP and \
       kph > sign.limit + EXIT_TOO_FAST
-    if (data["other_lane"] or at_exit) and sign.limit != held:
+    if (data["other_lane"] or at_exit or data.get("implausible")) and sign.limit != held:
       if self.suspected is not None:
         self.react(self.suspected[0], "shown")
       self.suspected = (sign, 0., round(kph))
@@ -374,7 +376,7 @@ class CameraLimit:
   def _hand_over(self, sm, resolver, sla) -> None:
     if self.accepted is not None and self.offer is None and resolver.source == Source.map and abs(resolver.speed_limit - self.accepted.ms) > 0.3:
       self._drop_accepted()  # the Speed Limit Source prefers the map's limit now. Without this, switching between them could raise the speed unasked
-    if (self.force_confirm or resolver.confirm_raise) and resolver.speed_limit != sla.speed_limit_prev:
+    if (self.force_confirm or resolver.force_confirm) and resolver.speed_limit != sla.speed_limit_prev:
       sla.forget_buttons(sm['selfdriveStateSP'].buttonsPressed)
     if self.ended and resolver.speed_limit <= 0.:
       sla.speed_limit_prev = resolver.speed_limit  # nothing to ask about, the map has no limit here

@@ -165,6 +165,34 @@ class Sign:
     return bool(set(self.supplementary) - UNCONDITIONAL)
 
 
+class Plausibility:
+  """Limits go down in steps, 120 - 100 - 80 - 60. A 30 while driving 120 is for another road, or misread"""
+  DROP = 60  # km/h in one step. 100 - 50 at a town is normal
+  TOO_FAST = 40  # km/h above the limit: slower than that, the car could really be there
+  NO_LIMIT = 130
+  REMEMBER_M = 2000.
+
+  def __init__(self):
+    self.limit = 0  # the last one the camera read
+    self.driven = 0.
+
+  def drive(self, step: float) -> None:
+    self.driven += step
+    if self.driven > self.REMEMBER_M:
+      self.limit = 0
+
+  def check(self, sign: Sign, map_limit: int, kph: float) -> bool:
+    """Also remembers it, if it's plausible"""
+    if sign.other_lane or sign.trucks_only or sign.kind not in ("limit", "end"):
+      return True
+    before = min(self.limit or map_limit or kph, self.NO_LIMIT)
+    if sign.kind == "limit" and before - sign.limit >= self.DROP and kph - sign.limit > self.TOO_FAST:
+      return False
+    if not sign.second:
+      self.limit, self.driven = sign.limit, 0.
+    return True
+
+
 class SignTracker:
   MIN_SEEN = 3
   MIN_AGREEMENT = 0.70

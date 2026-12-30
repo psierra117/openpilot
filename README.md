@@ -24,10 +24,11 @@ All of them are off by default.
 | **Predictive Speed Limits** | Speed Limit Assist acts before the sign instead of behind it, using map data. How early depends on the driving personality. | Speed Limit Assist |
 | **Show Next Speed Limit** | A sign with the next speed limit and the distance to it. | comma four |
 | **Traffic Sign Recognition** | Off, Show Only or Assist: reads speed limit signs with the camera and offers them to Speed Limit Assist. Needs your own network files. | comma four, German signs |
-| **Standstill Brake Alert** | Asks you to press the brake 1.5 seconds after the car stopped, for ACC with Follow to Stop. It does not hold the car. | MQB, PQ (to be tested), openpilot longitudinal |
+| **Standstill Brake Alert** | Asks you to press the brake while the car is coming to a stop, for ACC with Follow to Stop. It does not hold the car. Resume is refused until the car rolls or you press the gas, because the ACC would fault. | MQB, PQ (to be tested), openpilot longitudinal |
 
 ### Always active
 * **Speed Limit Assist** changes the speed by itself from 70 km/h, sunnypilot does from 80 km/h. Below that, and when the set speed isn't the speed limit, it still asks. 50 mph is unchanged.
+* **Large steps down from the map:** limits go down in steps. At 50 km/h or more in one step Speed Limit Assist always asks. At 60 km/h or more the map's limit is ignored until the car is at most 40 km/h faster than it.
 * **Relaxed** follows at 1.75 s, further back than Standard.
 * On MQB cars every distance button cycles through the driving personalities, not only one of them.
 
@@ -46,6 +47,7 @@ It doesn't stop every request to comma: the pairing status, notifications and GP
 ### comma four
 * **All settings:** the settings of the sunnylink app on the device itself, only while the car is off.
 * **Confirming a speed limit:** "confirm with" next to the arrow, together with the speed limit sign.
+* **A speed limit in use** is shown with a green glow, instead of the texts "Set speed changed" and "Auto adjusting to speed limit". The sound stays.
 * **Screen saver:** shows your own logo from `/data/screensaver.png`, if there is one.
 
 ### Traffic Sign Recognition
@@ -54,13 +56,16 @@ TSR reads German speed limit signs with the road camera, five times a second. **
 | Setting | What it does |
 |---|---|
 | **Off** | Nothing runs. |
-| **Show Only** | Shows each limit it reads for a few seconds and logs it. Speed Limit Assist doesn't get it. Start with this one. |
+| **Show Only** | Shows each limit it reads and logs it. Speed Limit Assist doesn't get it. Start with this one. |
 | **Assist** | Also offers the limit to Speed Limit Assist, if that is set to Assist and openpilot controls the set speed. |
 
 **Nothing changes without you.** You confirm every limit from the camera with + or -, also above 70 km/h where Speed Limit Assist changes map limits by itself. Not reacting for 5 seconds or pressing the other button declines it, and everything goes on as before. When a confirmed limit ends, the map's limit has to be confirmed as well, so the car doesn't speed up by itself because of a sign.
 
 * **An eye at the top left** says that TSR is running and looking at pictures: white in Show Only, green in Assist if Speed Limit Assist is set to Assist too. It disappears 2 seconds after the last picture, and while a sign or the set speed is shown there.
-* **Small symbols on the sign:** a clock for limits at certain times or days, a drop for limits when wet, a question mark if the supplementary sign wasn't clear. TSR doesn't check the time or the weather, you decide.
+* **Where a limit comes from:** a small white eye at the sign for the camera, a small white map for the map.
+* **Small symbols on the sign:** a clock for limits at certain times or days, a drop for limits when wet, an arrow with "m" for a certain distance, a question mark if the supplementary sign wasn't clear. TSR doesn't check the time or the weather, you decide.
+* **How long a sign stays:** until another sign, its end, or another road, for at most 700 m on motorways, 800 m on country roads and 300 m with limits up to 50 km/h. That's a little more than the measured distance between repeated signs. The map's next limit is then to the right of it.
+* **Too large a step is ignored:** limits go down in steps, so a limit at least 60 km/h below the last one isn't shown or offered while the car is still more than 40 km/h faster than that. The log says "implausible".
 * **Two limits on one post** are offered one after the other. **"For 800 m"** ends after that distance. Limits that are surely for trucks only are ignored.
 * **A confirmed limit ends** with the next limit or end sign, on another road, when the map's limit changes, or after the distance on the sign.
 * **Town signs** don't set a limit, the map does that.
