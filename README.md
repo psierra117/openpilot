@@ -45,6 +45,7 @@ Other brands don't get the MQB settings and confirm limits as in sunnypilot. The
 * **Large steps down from the map:** limits go down in steps. At 50 km/h or more in one step Speed Limit Assist always asks. At 60 km/h or more the map's limit is ignored until the car is at most 40 km/h faster than it.
 * **Relaxed** follows at 1.75 s, further back than Standard.
 * On MQB cars every distance button cycles through the driving personalities, not only one of them.
+* On MQB cars the instrument cluster shows the following distance for 2 seconds after it changed or cruise was turned on, like the original ACC. 1.25, 1.45 and 1.75 s are steps 2, 3 and 4 of 5.
 
 ### Settings after a bad contact (Experimental)
 If the gateway harness isn't recognized at startup, for example because of a bad contact, sunnypilot deletes Alpha Longitudinal, Smart Cruise Control and Custom ACC Increments, and sets Speed Limit from Assist to Warning. On Volkswagen Group cars (not MEB) this fork keeps them. They have no effect on that drive, the original ACC is used, and they apply again after the next good start.

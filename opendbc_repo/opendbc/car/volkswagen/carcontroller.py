@@ -7,6 +7,7 @@ from opendbc.car.interfaces import CarControllerBase
 from opendbc.car.volkswagen import mebcan, mlbcan, mqbcan, pqcan
 from opendbc.car.volkswagen.values import CanBus, CarControllerParams, VolkswagenFlags
 from opendbc.sunnypilot.car.volkswagen.eco_coasting import EcoCoasting
+from opendbc.sunnypilot.car.volkswagen.distance_display import DistanceDisplay
 from opendbc.sunnypilot.car.volkswagen.icbm import IntelligentCruiseButtonManagementInterface
 
 VisualAlert = structs.CarControl.HUDControl.VisualAlert
@@ -62,6 +63,7 @@ class CarController(CarControllerBase, IntelligentCruiseButtonManagementInterfac
     self.distance_bar_frame = 0
     self.gra_acc_counter_last = None
     self.hca_mitigation = HCAMitigation(self.CCP)
+    self.distance_display = DistanceDisplay(DT_CTRL)
     self.eco_coasting = EcoCoasting(CP_SP, self.CCP.ACC_CONTROL_STEP * DT_CTRL)
 
   def update(self, CC, CC_SP, CS, now_nanos):
@@ -177,6 +179,8 @@ class CarController(CarControllerBase, IntelligentCruiseButtonManagementInterfac
     if hud_control.leadDistanceBars != self.lead_distance_bars_last:
       self.distance_bar_frame = self.frame
 
+    show_distance = self.distance_display.update(CC.enabled, CS.out.cruiseState.available, hud_control.leadDistanceBars)
+
     if self.frame % self.CCP.ACC_HUD_STEP == 0 and self.CP.openpilotLongitudinalControl:
       if self.CP.flags & VolkswagenFlags.MEB:
         fcw_alert = hud_control.visualAlert == VisualAlert.fcw
@@ -196,8 +200,9 @@ class CarController(CarControllerBase, IntelligentCruiseButtonManagementInterfac
         # FIXME: PQ may need to use the on-the-wire mph/kmh toggle to fix rounding errors
         # FIXME: Detect clusters with vEgoCluster offsets and apply an identical vCruiseCluster offset
         set_speed = hud_control.setSpeed * CV.MS_TO_KPH
+        kwargs = {"show_distance": show_distance} if self.CCS is mqbcan else {}
         can_sends.append(self.CCS.create_acc_hud_control(self.packer_pt, self.CAN.pt, acc_hud_status, set_speed,
-                                                         lead_distance, hud_control.leadDistanceBars))
+                                                         lead_distance, hud_control.leadDistanceBars, **kwargs))
 
     # **** Stock ACC Button Controls **************************************** #
 
