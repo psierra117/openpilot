@@ -138,16 +138,21 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
                                          self.a_cruise, prev_output_a_target)
     cruise_should_stop = should_stop(v_ego, self.a_cruise)
 
+    a_junction = self.junctions.update(sm, sm['carControl'].enabled, self.driver_goes_on, prev_output_a_target)
+
     output_a_target_e2e = self.accel_boost.update(sm, output_a_target_e2e, curve_offset)
     if v_hold is not None:  # the model's mild holding back doesn't count under a speed lock
       output_a_target_e2e = self.speed_lock.lift_e2e(sm['modelV2'], output_a_target_e2e, self.a_cruise, v_hold, curve_offset, self.source)
     else:  # nor right after a higher set speed
       output_a_target_e2e = self.speed_up.lift(sm, output_a_target_e2e, self.a_cruise, prev_output_a_target, curve_offset, self.source,
-                                               self.eco_roll.a_roll)
+                                               self.eco_roll.a_roll, a_junction is not None)
 
     candidates = [(output_a_target_mpc, self.mpc.source, output_should_stop_mpc),
                   (self.a_cruise, LongitudinalPlanSource.cruise, cruise_should_stop),
                   (output_a_target_e2e, LongitudinalPlanSource.e2e, output_should_stop_e2e)]
+
+    if a_junction is not None:
+      candidates.append((a_junction, LongitudinalPlanSource.cruise, False))
 
     output_a_target, self.mpc.source, _ = min(candidates, key=lambda c: c[0])
     self.output_should_stop = any(should_stop for _, _, should_stop in candidates)

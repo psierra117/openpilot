@@ -207,9 +207,17 @@ struct LongitudinalPlanSP @0xf35cc4560bbf6ec2 {
   aTarget @5 :Float32;
   events @6 :List(OnroadEventSP.Event);
   e2eAlerts @7 :E2eAlerts;
+  junction @8 :Junction;
 
   deprecated :group {
     dec @0 :DynamicExperimentalControlDEPRECATED;
+  }
+
+  struct Junction {
+    active @0 :Bool; # slows the car down for it
+    speed @1 :Float32; # m/s
+    distance @2 :Float32; # m
+    blinker @3 :Bool; # only because of the turn signal
   }
 
   struct DynamicExperimentalControlDEPRECATED {

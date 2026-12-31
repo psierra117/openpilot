@@ -12,6 +12,7 @@ from openpilot.common.hardware.hw import Paths
 from openpilot.sunnypilot.mapd.mapd_manager import MAPD_PATH
 
 from openpilot.sunnypilot.models.helpers import get_active_model_runner
+from openpilot.sunnypilot.junctions import PARAM as JUNCTIONS_PARAM
 from openpilot.sunnypilot.secure_areas import PARAM as SECURE_AREAS_PARAM, Recording, video_allowed
 from openpilot.sunnypilot.sunnylink.utils import sunnylink_need_register, sunnylink_ready, use_sunnylink_uploader
 
@@ -106,6 +107,9 @@ def bluetooth_ready(started: bool, params: Params, CP: car.CarParams) -> bool:
   return (params.get("SunnylinkLocalConnectPhoneRequest") is not None or
           (params.get("SunnylinkLocalConnectPhoneWindow") or {}).get("state", "closed") != "closed" or
           bool(params.get("SunnylinkLocalBleGrants")))
+
+def junction_slow_down(started: bool, params: Params, CP: car.CarParams) -> bool:
+  return params.get_bool(JUNCTIONS_PARAM)
 
 def pause_video_secure_areas(started: bool, params: Params, CP: car.CarParams) -> bool:
   return params.get_bool(SECURE_AREAS_PARAM)
@@ -204,6 +208,9 @@ procs += [
 
   PythonProcess("secure_areasd", "openpilot.sunnypilot.secure_areas.secure_areasd", and_(only_onroad, pause_video_secure_areas)),
   PythonProcess("secure_areas_updater", "openpilot.sunnypilot.secure_areas.update_areas", and_(only_offroad, pause_video_secure_areas), enabled=not PC),
+
+  PythonProcess("junctionsd", "openpilot.sunnypilot.junctions.junctionsd", and_(only_onroad, junction_slow_down)),
+  PythonProcess("junction_signs_updater", "openpilot.sunnypilot.junctions.update_signs", and_(only_offroad, junction_slow_down), enabled=not PC),
 
   # Backup
   PythonProcess("backup_manager", "openpilot.sunnypilot.sunnylink.backups.manager", and_(only_offroad, sunnylink_ready_shim)),

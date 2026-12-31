@@ -52,7 +52,10 @@ def rings(element: dict) -> list[list[tuple[float, float]]]:
 
 def fetch(box, say) -> list[dict]:
   area = "({},{},{},{})".format(*box)
-  query = "[out:json][timeout:120];(" + "".join(f"way{f}{area};relation{f}{area};" for f in FILTERS) + ");out geom;"
+  return ask("[out:json][timeout:120];(" + "".join(f"way{f}{area};relation{f}{area};" for f in FILTERS) + ");out geom;", say)
+
+
+def ask(query: str, say) -> list[dict]:
   for wait in (*RETRY_S, None):
     try:
       request = urllib.request.Request(URL, urllib.parse.urlencode({"data": query}).encode(), {"User-Agent": "osm-area-export"})
@@ -71,10 +74,10 @@ def fetch(box, say) -> list[dict]:
   raise AssertionError
 
 
-def tiles(box) -> list[list[float]]:
+def tiles(box, size: float = TILE) -> list[list[float]]:
   south, west, north, east = box
-  return [[round(float(x), 4) for x in (lat, lon, min(lat + TILE, north), min(lon + TILE, east))]
-          for lat in np.arange(south, north, TILE) for lon in np.arange(west, east, TILE)]
+  return [[round(float(x), 4) for x in (lat, lon, min(lat + size, north), min(lon + size, east))]
+          for lat in np.arange(south, north, size) for lon in np.arange(west, east, size)]
 
 
 def build(box, say=lambda text: None) -> tuple[np.ndarray, np.ndarray, list[str]]:
