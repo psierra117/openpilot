@@ -30,8 +30,10 @@ from openpilot.sunnypilot.mads.mads import ModularAssistiveDrivingSystem
 from openpilot.sunnypilot import get_sanitize_int_param
 from openpilot.sunnypilot.selfdrive.car.car_specific import CarSpecificEventsSP
 from openpilot.sunnypilot.selfdrive.car.intelligent_cruise_button_management.controller import IntelligentCruiseButtonManagement
+from openpilot.sunnypilot.selfdrive.car.gear_personality import DISTANCE_PARAM, get_personality, personality_from_gear_enabled, step_distance
 from openpilot.sunnypilot.selfdrive.car.vag_stalk import distance_button_released, separate_distance_buttons_enabled, step_personality, vag_stalk_enabled
 from openpilot.sunnypilot.selfdrive.selfdrived.button_state_tracker import ButtonStateTracker
+from openpilot.sunnypilot.selfdrive.selfdrived.follow_distance_alert import distance_alert
 from openpilot.sunnypilot.selfdrive.selfdrived.standstill_brake_alert import press_brake, resume_blocked, resume_blocked_alert, \
                                                                                 standstill_brake_alert_enabled
 from openpilot.sunnypilot.selfdrive.selfdrived.events import EventsSP
@@ -150,6 +152,9 @@ class SelfdriveD:
       max(log.LongitudinalPersonality.schema.enumerants.values()),
       self.params
     )
+    self.follow_distance = get_sanitize_int_param(DISTANCE_PARAM, min(log.LongitudinalPersonality.schema.enumerants.values()),
+                                                  max(log.LongitudinalPersonality.schema.enumerants.values()), self.params)
+    self.follow_distance_changed = False
     self.recalibrating_seen = False
     self.startup_cruise_checked = False
     self.dm_lockout_set = False
@@ -196,6 +201,7 @@ class SelfdriveD:
     self.standstill_brake_alert_enabled = standstill_brake_alert_enabled(self.CP, self.params)
     self.vag_stalk_enabled = vag_stalk_enabled(self.CP, self.params)
     self.separate_distance_buttons = separate_distance_buttons_enabled(self.CP, self.params)
+    self.personality_from_gear = personality_from_gear_enabled(self.CP, self.params)
 
   def update_events(self, CS):
     """Compute onroadEvents from carState"""
@@ -542,8 +548,11 @@ class SelfdriveD:
       self.events.remove(EventName.canBusMissing)
 
     # Decrement personality on distance button press
+    self.follow_distance_changed = False
     if self.CP.openpilotLongitudinalControl:
-      if self.separate_distance_buttons:
+      if self.personality_from_gear:
+        self.update_gear_personality(CS)
+      elif self.separate_distance_buttons:
         personality = step_personality(CS, self.personality)
         if personality is not None:
           self.personality = personality
@@ -555,6 +564,16 @@ class SelfdriveD:
         self.events.add(EventName.personalityChanged)
 
     self.icbm.run(CS, self.sm['carControl'], self.sm['longitudinalPlanSP'], self.is_metric)
+
+  def update_gear_personality(self, CS):
+    personality = get_personality(CS)
+    if personality is not None and personality != self.personality:
+      self.personality = personality  # not saved: the setting comes back when this is turned off
+      self.events.add(EventName.personalityChanged)
+    distance = step_distance(CS, self.follow_distance, self.separate_distance_buttons)
+    if distance is not None:
+      self.follow_distance, self.follow_distance_changed = distance, True
+      self.params.put(DISTANCE_PARAM, distance)
 
   def data_sample(self):
     _car_state = messaging.recv_one(self.car_state_sock)
@@ -626,6 +645,9 @@ class SelfdriveD:
     alerts = self.events.create_alerts(self.state_machine.current_alert_types, callback_args)
     alerts_sp = self.events_sp.create_alerts(self.state_machine.current_alert_types, callback_args)
 
+    if self.follow_distance_changed:
+      clear_event_types.discard(ET.WARNING)
+      alerts_sp.append(distance_alert(self.follow_distance))
     if self.resume_blocked:
       clear_event_types.discard(ET.NO_ENTRY)
       alerts_sp.append(resume_blocked_alert())
@@ -677,6 +699,7 @@ class SelfdriveD:
     icbm.sendButton = self.icbm.cruise_button
     icbm.vTarget = self.icbm.v_target
 
+    ss_sp.followDistance = self.follow_distance + 1 if self.personality_from_gear else 0
     self.button_state_tracker.publish(ss_sp)
 
     self.pm.send('selfdriveStateSP', ss_sp_msg)
@@ -712,9 +735,11 @@ class SelfdriveD:
       self.is_ldw_enabled = self.params.get_bool("IsLdwEnabled")
       self.disengage_on_accelerator = self.params.get_bool("DisengageOnAccelerator")
       personality = self.params.get("LongitudinalPersonality", return_default=True)
-      if personality != self._personality_param:
+      personality_from_gear = personality_from_gear_enabled(self.CP, self.params)
+      if personality != self._personality_param or (self.personality_from_gear and not personality_from_gear):
         self.personality = self._personality_param = personality
 
+      self.personality_from_gear = personality_from_gear
       self.standstill_brake_alert_enabled = standstill_brake_alert_enabled(self.CP, self.params)
       self.vag_stalk_enabled = vag_stalk_enabled(self.CP, self.params)
       self.separate_distance_buttons = separate_distance_buttons_enabled(self.CP, self.params)

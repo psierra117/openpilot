@@ -11,6 +11,8 @@ from opendbc.car import structs
 from opendbc.car.hyundai.values import HyundaiFlags
 from openpilot.common.params import Params
 from openpilot.sunnypilot.mads.helpers import MadsSteeringModeOnBrake, read_steering_mode_param, MADS_NO_ACC_MAIN_BUTTON
+from openpilot.common.realtime import DT_CTRL
+from openpilot.sunnypilot.selfdrive.car.mqb import is_mqb
 from openpilot.sunnypilot.mads.state import StateMachine, GEARS_ALLOW_PAUSED_SILENT
 
 State = custom.ModularAssistiveDrivingSystem.ModularAssistiveDrivingSystemState
@@ -22,6 +24,7 @@ SafetyModel = structs.CarParams.SafetyModel
 
 SET_SPEED_BUTTONS = (ButtonType.accelCruise, ButtonType.resumeCruise, ButtonType.decelCruise, ButtonType.setCruise)
 IGNORED_SAFETY_MODES = (SafetyModel.silent, SafetyModel.noOutput)
+MANUAL_GEAR_S = 0.3  # a tap into the manual gate, to leave the paddles' program, doesn't count
 
 
 class ModularAssistiveDrivingSystem:
@@ -56,8 +59,16 @@ class ModularAssistiveDrivingSystem:
     self.main_enabled_toggle = self.params.get_bool("MadsMainCruiseAllowed")
     self.steering_mode_on_brake = read_steering_mode_param(self.CP, self.CP_SP, self.params)
     self.unified_engagement_mode = self.params.get_bool("MadsUnifiedEngagementMode")
+    self.manual_gear_pauses = self.read_manual_gear_pauses()
+    self.manual_gear_s = 0.
+    self.manual_gear = False  # the selector is in the manual gate: the driver steers
+    self.paused_by_gear = False
+
+  def read_manual_gear_pauses(self) -> bool:
+    return is_mqb(self.CP.brand, self.CP.flags) and self.params.get_bool("MqbManualGearPausesSteering")
 
   def read_params(self):
+    self.manual_gear_pauses = self.read_manual_gear_pauses()
     self.main_enabled_toggle = self.params.get_bool("MadsMainCruiseAllowed")
     self.unified_engagement_mode = self.params.get_bool("MadsUnifiedEngagementMode")
 
@@ -72,7 +83,7 @@ class ModularAssistiveDrivingSystem:
     if self.steering_mode_on_brake == MadsSteeringModeOnBrake.PAUSE and (CS.brakePressed or CS.regenBraking or self.pedal_pressed_non_gas_pressed(CS)):
       return False
 
-    if self.events_sp.contains_in_list(GEARS_ALLOW_PAUSED_SILENT):
+    if self.events_sp.contains_in_list(GEARS_ALLOW_PAUSED_SILENT) or self.manual_gear:
       return False
 
     return True
@@ -116,7 +127,20 @@ class ModularAssistiveDrivingSystem:
              if ps.safetyModel not in IGNORED_SAFETY_MODES):
       self.lateral_mismatch_counter += 1
 
+  def update_manual_gear(self, CS: structs.CarState) -> None:
+    """Also while openpilot controls the speed, which goes on"""
+    self.manual_gear_s = self.manual_gear_s + DT_CTRL if CS.gearShifter == GearShifter.manumatic else 0.
+    self.manual_gear = self.manual_gear_pauses and self.manual_gear_s >= MANUAL_GEAR_S
+    if self.manual_gear and self.enabled and self.state_machine.state != State.paused:
+      self.transition_paused_state()
+      self.events_sp.add(EventNameSP.manualSteeringRequired)
+      self.paused_by_gear = True
+    elif not self.enabled:
+      self.paused_by_gear = False
+
   def update_events(self, CS: structs.CarState):
+    self.update_manual_gear(CS)
+
     if not self.selfdrive.enabled and self.enabled:
       if CS.standstill:
         if self.events.has(EventName.doorOpen):
@@ -197,7 +221,8 @@ class ModularAssistiveDrivingSystem:
 
     if self.should_silent_lkas_enable(CS):
       if self.state_machine.state == State.paused:
-        self.events_sp.add(EventNameSP.silentLkasEnable)
+        self.events_sp.add(EventNameSP.lkasEnable if self.paused_by_gear else EventNameSP.silentLkasEnable)  # not silent after the manual gate
+        self.paused_by_gear = False
 
     if self.lateral_mismatch_counter >= 200:
       self.events_sp.add(EventNameSP.controlsMismatchLateral)

@@ -9,8 +9,8 @@ from openpilot.common.parameterized import parameterized
 
 from openpilot.cereal import log, custom
 from opendbc.car import structs
-from openpilot.selfdrive.selfdrived.events import Events
-from openpilot.sunnypilot.selfdrive.selfdrived.events import EventsSP
+from openpilot.selfdrive.selfdrived.events import ET, EngagementAlert, Events
+from openpilot.sunnypilot.selfdrive.selfdrived.events import EVENTS_SP, EventsSP
 from openpilot.sunnypilot.mads.helpers import MadsSteeringModeOnBrake, read_steering_mode_param
 from openpilot.sunnypilot.mads.mads import ModularAssistiveDrivingSystem
 from opendbc.sunnypilot.car.tesla.values import MadsScreenButtonType, TeslaFlagsSP
@@ -275,3 +275,81 @@ class TestBrandSteeringModeRestrictions(OpenpilotTestCase):
     params = mocker.MagicMock()
     params.get = mocker.MagicMock(return_value=MadsSteeringModeOnBrake.REMAIN_ACTIVE)
     assert read_steering_mode_param(CP, CP_SP, params) == MadsSteeringModeOnBrake.REMAIN_ACTIVE
+
+
+# manual gate of the gear selector, MQB
+
+GearShifter = structs.CarState.GearShifter
+
+
+class TestManualGate(OpenpilotTestCase):
+  def make(self, mocker, toggle=True, brand="volkswagen", state=State.enabled, steering_mode=MadsSteeringModeOnBrake.REMAIN_ACTIVE):
+    # test_mads_state_machine.py replaces event 0, that's lkasEnable
+    EVENTS_SP[EventNameSP.lkasEnable] = {ET.ENABLE: EngagementAlert(log.SelfdriveState.AudibleAlert.engage)}
+    mads, sd = make_mads(mocker, steering_mode)
+    sd.CP.brand, sd.CP.flags = brand, 0
+    mads.manual_gear_pauses = toggle and mads.CP.brand == "volkswagen"
+    mads.state_machine.state = state
+    mads.enabled, mads.active = state != State.disabled, state == State.enabled
+    return mads, sd
+
+  def drive(self, mads, sd, gear, seconds, **kwargs):
+    """Returns the events"""
+    seen = []
+    for _ in range(round(seconds * 100)):
+      cs = make_car_state(v_ego=20., **kwargs)
+      cs.gearShifter = gear
+      mads.update(cs)
+      seen += sd.events_sp.names
+      sd.CS_prev = cs
+      sd.events.clear()
+      sd.events_sp.clear()
+    return seen
+
+  @parameterized.expand([False, True], names=["cruise"])
+  def test_off_in_the_manual_gate_and_on_again(self, mocker, cruise):
+    mads, sd = self.make(mocker)
+    sd.enabled = sd.enabled_prev = cruise
+    assert self.drive(mads, sd, GearShifter.drive, 1.) == [] and mads.active
+    seen = self.drive(mads, sd, GearShifter.manumatic, 5.)
+    assert mads.enabled and not mads.active and mads.state_machine.state == State.paused
+    assert seen.count(EventNameSP.manualSteeringRequired) == 1 and sd.enabled == cruise
+    seen = self.drive(mads, sd, GearShifter.sport, 1.)
+    assert mads.active and seen == [EventNameSP.lkasEnable]
+
+  def test_a_tap_into_the_gate_does_not_count(self, mocker):
+    mads, sd = self.make(mocker)
+    assert self.drive(mads, sd, GearShifter.manumatic, 0.25) == [] and mads.active
+
+  def test_nothing_changes_when_off(self, mocker):
+    mads, sd = self.make(mocker, toggle=False)
+    assert self.drive(mads, sd, GearShifter.manumatic, 2.) == [] and mads.active
+
+  def test_stays_off_if_it_was_off(self, mocker):
+    mads, sd = self.make(mocker, state=State.disabled)
+    self.drive(mads, sd, GearShifter.manumatic, 1.)
+    self.drive(mads, sd, GearShifter.drive, 1.)
+    assert not mads.enabled and not mads.active
+
+  def test_turned_off_in_the_manual_gate(self, mocker):
+    mads, sd = self.make(mocker)
+    self.drive(mads, sd, GearShifter.manumatic, 1.)
+    sd.events_sp.add(EventNameSP.lkasDisable)
+    self.drive(mads, sd, GearShifter.manumatic, 1.)
+    self.drive(mads, sd, GearShifter.drive, 1.)
+    assert not mads.enabled
+
+  def test_waits_for_the_brake(self, mocker):
+    mads, sd = self.make(mocker, steering_mode=MadsSteeringModeOnBrake.PAUSE)
+    self.drive(mads, sd, GearShifter.manumatic, 1.)
+    self.drive(mads, sd, GearShifter.drive, 1., brake_pressed=True)
+    assert mads.state_machine.state == State.paused
+    assert self.drive(mads, sd, GearShifter.drive, 1.) == [EventNameSP.lkasEnable] and mads.active
+
+  @parameterized.expand([("volkswagen", True), ("hyundai", False)], names=["brand", "expected"])
+  def test_only_mqb(self, mocker, brand, expected):
+    mads, sd = make_mads(mocker, MadsSteeringModeOnBrake.REMAIN_ACTIVE)
+    sd.CP.brand = brand
+    sd.params.get_bool = mocker.MagicMock(return_value=True)
+    mads.read_params()
+    assert mads.manual_gear_pauses == expected
