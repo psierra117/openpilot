@@ -13,6 +13,7 @@ from opendbc.sunnypilot.car.interfaces import has_bsm
 from openpilot.common.params import Params
 from openpilot.selfdrive.ui.sunnypilot.layouts.settings.display import OnroadBrightness
 from openpilot.sunnypilot.models.helpers import ACTIVE_BUNDLE_KEYS, get_active_source
+from openpilot.sunnypilot.selfdrive.car.mqb import gateway_missing
 from openpilot.sunnypilot.selfdrive.car.vag_stalk import vag_stalk_enabled
 from openpilot.sunnypilot.selfdrive.ui.engagement import engagement_status
 from openpilot.sunnypilot.sunnylink.sunnylink_state import SunnylinkState
@@ -198,7 +199,7 @@ class UIStateSP:
         self.params.remove("LateralJerkTorqueController")
 
       # Alpha longitudinal: clear if not available
-      if not CP.alphaLongitudinalAvailable:
+      if not CP.alphaLongitudinalAvailable and not gateway_missing(CP):
         self.params.remove("AlphaLongitudinalEnabled")
 
       # BSM not available: clear BSM-dependent settings
@@ -221,7 +222,7 @@ class UIStateSP:
       self.has_icbm = False
 
     # Cruise features requiring longitudinal or ICBM
-    if not (has_long or self.has_icbm):
+    if not (has_long or self.has_icbm) and not (CP is not None and gateway_missing(CP)):
       self.params.remove("CustomAccIncrementsEnabled")
       self.params.remove("SmartCruiseControlVision")
       self.params.remove("SmartCruiseControlMap")
