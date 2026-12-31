@@ -44,6 +44,9 @@ Other brands don't get the MQB settings and confirm limits as in sunnypilot. The
 * **Relaxed** follows at 1.75 s, further back than Standard.
 * On MQB cars every distance button cycles through the driving personalities, not only one of them.
 
+### Settings after a bad contact
+If the gateway harness isn't recognized at startup, for example because of a bad contact, sunnypilot deletes Alpha Longitudinal, Smart Cruise Control and Custom ACC Increments, and sets Speed Limit from Assist to Warning. On Volkswagen Group cars (not MEB) this fork keeps them. They have no effect on that drive, the original ACC is used, and they apply again after the next good start.
+
 ### Privacy
 **comma connect** in the device settings is on by default, as in sunnypilot. When off, the device doesn't upload drives, videos or logs to comma and doesn't keep a connection to its servers. Drives are still recorded on the device, copy them over SSH. Turned on again, it also uploads the drives still on the device.
 

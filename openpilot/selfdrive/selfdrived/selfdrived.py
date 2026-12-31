@@ -3,6 +3,7 @@ import os
 import time
 import threading
 
+from openpilot.sunnypilot.selfdrive.car.mqb import gateway_missing
 import openpilot.cereal.messaging as messaging
 
 from openpilot.cereal import log, custom
@@ -128,7 +129,7 @@ class SelfdriveD:
     car_recognized = self.CP.brand != 'mock'
 
     # cleanup old params
-    if not self.CP.alphaLongitudinalAvailable:
+    if not self.CP.alphaLongitudinalAvailable and not gateway_missing(self.CP):
       self.params.remove("AlphaLongitudinalEnabled")
 
     self.CS_prev = car.CarState.new_message()
