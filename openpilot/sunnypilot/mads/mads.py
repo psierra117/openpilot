@@ -222,6 +222,7 @@ class ModularAssistiveDrivingSystem:
     if self.should_silent_lkas_enable(CS):
       if self.state_machine.state == State.paused:
         self.events_sp.add(EventNameSP.lkasEnable if self.paused_by_gear else EventNameSP.silentLkasEnable)  # not silent after the manual gate
+        self.state_machine.announce_enable = self.paused_by_gear  # also while cruise is on
         self.paused_by_gear = False
 
     if self.lateral_mismatch_counter >= 200:

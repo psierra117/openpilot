@@ -40,7 +40,7 @@ sections:
     - $ref: '#/macros/longitudinal'
   - key: VagStalkBehavior
     widget: toggle
-    title: MQB Stock ACC Buttons
+    title: MQB Stock ACC Buttons (Experimental)
     description: Makes the ACC buttons work like the original ACC, on the cruise stalk or the steering wheel. +/- changes the
       speed in large steps, also while cruise is off to preselect a speed. RESUME turns cruise on with that speed, then adds a
       small step. SET turns cruise on with the current speed, then takes off a small step. While Speed Limit Assist asks about a limit, only RESUME takes it, higher or lower. +, - and SET change the speed instead and decline it. + and then - within 2 seconds brakes firmer down to the set speed. How firmly - brakes and how fast a higher set speed is reached on a clear road depends on the driving personality. Steps are 1 and 10, or your Custom
@@ -53,7 +53,7 @@ sections:
     - $ref: '#/macros/longitudinal'
   - key: MqbSeparateDistanceButtons
     widget: toggle
-    title: Separate Distance +/- Buttons
+    title: Separate Distance +/- Buttons (Experimental)
     description: Turn this on if your car has two distance buttons, + and -, like the cruise stalk. + follows further back
       (towards Relaxed), - closer (towards Aggressive). When off, any distance button cycles through the driving
       personalities, for cars with a single button.
@@ -68,7 +68,7 @@ sections:
     - $ref: '#/macros/longitudinal'
   - key: MqbPersonalityFromGear
     widget: toggle
-    title: Driving Personality from Gear Selector
+    title: Driving Personality from Gear Selector (Experimental)
     description: E drives Relaxed, D Standard and S Aggressive. In the manual gate the last one stays. The distance buttons
       then only change the following distance (1.25, 1.45 or 1.75 s), which is kept when the gear selector's program changes.
     visibility:
@@ -76,6 +76,19 @@ sections:
       field: volkswagen_mqb
       equals: true
     enablement:
+    - $ref: '#/macros/longitudinal'
+  - key: MqbEcoCoasting
+    widget: toggle
+    title: Coast in E (Experimental)
+    description: With cruise on, the gearbox may open the clutch in E while the car gets as fast by rolling as cruise wants,
+      as it does without cruise. Downhill it may get up to 3 % faster than the set speed, then it brakes back to it once and holds it for the rest of the hill. Whether
+      it coasts is up to the car. It doesn't while the particle filter is regenerated.
+    visibility:
+    - type: capability
+      field: volkswagen_mqb
+      equals: true
+    enablement:
+    - $ref: '#/macros/offroad'
     - $ref: '#/macros/longitudinal'
   - key: IntelligentCruiseButtonManagement
     widget: toggle
@@ -246,7 +259,7 @@ sections:
         value: 0
     - key: SpeedLimitAssistPredictive
       widget: toggle
-      title: Predictive Speed Limits
+      title: Predictive Speed Limits (Experimental)
       description: Speed Limit Assist acts before the sign instead of behind it, using map data. It still asks for confirmation
         like before. Aggressive brakes later and firmer, Relaxed starts early and coasts. With MQB Stock ACC Buttons, RESUME takes a limit up to 10 seconds before that, with gentle braking to a lower one. Higher limits come 2 to 2.5 seconds
         before the sign. Wrong map data can cause unexpected braking, the gas pedal always overrides it.

@@ -5,7 +5,7 @@ This is a personal, **unofficial** fork of sunnypilot `staging`. It is not suppo
 
 **Based on:** sunnypilot `staging` 2027.001.000, commit [`dc67ec86`](https://github.com/sunnypilot/sunnypilot/commit/dc67ec86f83f3ac3469100146ec1504edada4414) from 2026-12-30.
 
-**Status:** experimental. It is developed and driven on one car, a Škoda Octavia Mk3 (MQB) with a comma four. Some features have not been tested on the road yet. You are responsible for the car at all times.
+**Status:** experimental. Features of this fork that act on the driving or the controls are marked as such. It is developed and driven on one car, a Škoda Octavia Mk3 (MQB) with a comma four. Some features have not been tested on the road yet. You are responsible for the car at all times.
 
 **Credit:** Speed Lock was created by [eyezenheim2](https://github.com/eyezenheim2/openpilot) (MIT license). All credit for the idea and the original code goes to them. This fork ports it to sunnypilot and adds more cautious rules, so problems here are not theirs.
 
@@ -15,14 +15,15 @@ All of them are off by default.
 | Setting | What it does | Available on |
 |---|---|---|
 | **Speed Lock (Experimental)** | Hold the gas for 3 seconds and let go to keep that speed. Overrides the driving model's gentle slowing when no car is ahead. 40 to 112 km/h (25 to 70 mph). | openpilot longitudinal |
-| **MQB Stock ACC Buttons** | The ACC buttons work like the original ACC: large and small steps, preselecting a speed, RESUME and SET. While Speed Limit Assist asks about a limit, only RESUME takes it, higher or lower. +, - and SET change the speed instead and decline the limit. For 2 seconds after it changed the set speed RESUME adds no step. - and SET brake with up to 0.5 (Relaxed), 0.7 (Standard) or 1.0 m/s² (Aggressive) down to the set speed, + and then - within 2 seconds with up to 1.0, 1.2 or 1.5 m/s². After a higher limit, +/RESUME or the gas pedal the car speeds up steadily to the set speed with up to 0.5 (Relaxed), 1.0 (Standard) or 1.6 m/s² (Aggressive) when the road is clear, also where the driving model would hesitate. It pauses for a car ahead and curves and goes on afterwards. | MQB, openpilot longitudinal |
-| **Separate Distance +/- Buttons** | For cars with two distance buttons: + follows further back, - closer. When off, any distance button cycles through the driving personalities. | MQB, with the setting above |
-| **Driving Personality from Gear Selector** | E drives Relaxed, D Standard and S Aggressive. In the manual gate the last one stays. The distance buttons then only change the following distance (1.25, 1.45 or 1.75 s), which is kept when the program changes. | MQB with automatic gearbox, openpilot longitudinal |
-| **Steer Yourself in the Manual Gate** | Moving the gear selector to the manual gate turns the steering off with a sound, also while cruise is on. Back in E, D or S it comes on again if it was on before. The shift paddles don't change anything. | MQB with automatic gearbox, needs the powertrain CAN (gateway harness) |
+| **MQB Stock ACC Buttons (Experimental)** | The ACC buttons work like the original ACC: large and small steps, preselecting a speed, RESUME and SET. While Speed Limit Assist asks about a limit, only RESUME takes it, higher or lower. +, - and SET change the speed instead and decline the limit. For 2 seconds after it changed the set speed RESUME adds no step. - and SET brake with up to 0.5 (Relaxed), 0.7 (Standard) or 1.0 m/s² (Aggressive) down to the set speed, + and then - within 2 seconds with up to 1.0, 1.2 or 1.5 m/s². After a higher limit, +/RESUME or the gas pedal the car speeds up steadily to the set speed with up to 0.5 (Relaxed), 1.0 (Standard) or 1.6 m/s² (Aggressive) when the road is clear, also where the driving model would hesitate. It pauses for a car ahead, curves and when the driving model really slows down, and goes on afterwards. Not after a stop or a turn, or when the model took off more than about 10 km/h. When the car falls 5 to 25 km/h behind the set speed on a clear road, it speeds up again by itself and then holds the speed, but not if a car ahead or a curve took off more than about 10 km/h. | MQB, openpilot longitudinal |
+| **Separate Distance +/- Buttons (Experimental)** | For cars with two distance buttons: + follows further back, - closer. When off, any distance button cycles through the driving personalities. | MQB, with the setting above |
+| **Driving Personality from Gear Selector (Experimental)** | E drives Relaxed, D Standard and S Aggressive. In the manual gate the last one stays. The distance buttons then only change the following distance (1.25, 1.45 or 1.75 s), which is kept when the program changes. | MQB with automatic gearbox, openpilot longitudinal |
+| **Coast in E (Experimental)** | With cruise on, the gearbox may open the clutch in E while the car gets as fast by rolling as cruise wants, as it does without cruise. Downhill it may get up to 3 % faster than the set speed, then it brakes back to it once and holds it for the rest of the hill. Whether it coasts is up to the car. How the car rolls, for example with more load, is learned on every drive. | MQB with automatic transmission, openpilot longitudinal |
+| **Steer Yourself in the Manual Gate (Experimental)** | Moving the gear selector to the manual gate turns the steering off with a sound, also while cruise is on. Back in E, D or S it comes on again if it was on before. The shift paddles don't change anything. | MQB with automatic gearbox, needs the powertrain CAN (gateway harness) |
 | **Assist Max Speed** | Speed Limit Assist never raises the set speed above this speed. | Speed Limit Assist |
-| **Predictive Speed Limits** | Speed Limit Assist acts before the sign instead of behind it, using map data. How early depends on the driving personality. With MQB Stock ACC Buttons, RESUME takes the next limit before that: a lower one from 10 seconds before the gentle braking (0.5 m/s²) to the sign has to start, a higher one from 10 seconds before its sign. The car starts to speed up 2 to 2.5 seconds before the sign, and is above the old limit by a few km/h there. | Speed Limit Assist |
+| **Predictive Speed Limits (Experimental)** | Speed Limit Assist acts before the sign instead of behind it, using map data. How early depends on the driving personality. With MQB Stock ACC Buttons, RESUME takes the next limit before that: a lower one from 10 seconds before the gentle braking (0.5 m/s²) to the sign has to start, a higher one from 10 seconds before its sign. The car starts to speed up 2 to 2.5 seconds before the sign, and is above the old limit by a few km/h there. | Speed Limit Assist |
 | **Show Next Speed Limit** | A sign with the next speed limit and the distance to it. | comma four |
-| **Standstill Brake Alert** | Asks you to press the brake while the car is coming to a stop, for ACC with Follow to Stop. It does not hold the car. Resume is refused until the car rolls or you press the gas, because the ACC would fault. | MQB, PQ (to be tested), openpilot longitudinal |
+| **Standstill Brake Alert (Experimental)** | Asks you to press the brake while the car is coming to a stop, for ACC with Follow to Stop. It does not hold the car. Resume is refused until the car rolls or you press the gas, because the ACC would fault. | MQB, PQ (to be tested), openpilot longitudinal |
 
 ### Recommended setup
 To get speed limits that you accept with RESUME, on a Volkswagen Group car on the MQB platform:
@@ -34,13 +35,13 @@ To get speed limits that you accept with RESUME, on a Volkswagen Group car on th
 
 Other brands don't get the MQB settings and confirm limits as in sunnypilot. The other settings work there too, but this fork hasn't been driven on any of them.
 
-### Always active
+### Always active (Experimental)
 * **Speed Limit Assist** changes the speed by itself from 70 km/h, sunnypilot does from 80 km/h. Below that, and when the set speed isn't the speed limit, it still asks. 50 mph is unchanged.
 * **Large steps down from the map:** limits go down in steps. At 50 km/h or more in one step Speed Limit Assist always asks. At 60 km/h or more the map's limit is ignored until the car is at most 40 km/h faster than it.
 * **Relaxed** follows at 1.75 s, further back than Standard.
 * On MQB cars every distance button cycles through the driving personalities, not only one of them.
 
-### Settings after a bad contact
+### Settings after a bad contact (Experimental)
 If the gateway harness isn't recognized at startup, for example because of a bad contact, sunnypilot deletes Alpha Longitudinal, Smart Cruise Control and Custom ACC Increments, and sets Speed Limit from Assist to Warning. On Volkswagen Group cars (not MEB) this fork keeps them. They have no effect on that drive, the original ACC is used, and they apply again after the next good start.
 
 ### Privacy
@@ -49,7 +50,7 @@ If the gateway harness isn't recognized at startup, for example because of a bad
 It doesn't stop every request to comma: the pairing status, notifications and GPS assistance data are still fetched, and so are maps and routes if navigation is on. sunnylink has its own settings.
 
 **No Video at Military Sites & Airports** in the device settings is off by default. No camera's video is recorded there. It stops within 15 m of such an area and when the car is about to enter one. The log is still written, and the cameras stay on because the driving model needs them.
-* A red shield at the top left (comma four) says that no video is recorded because of such an area. It's also shown if the area file is missing or doesn't cover the place.
+* A red crossed-out video camera at the top right (comma four) says that no video is recorded because of such an area. It's also shown if the area file is missing or doesn't cover the place.
 * Every start and stop of the video also starts a new recording. A second or two are missing in the log then.
 * Until GPS works, the position where the last drive ended counts, and how far the car has driven since. If that was within about 1 km of such an area, video waits for GPS, which can take more than a minute. If the car was moved without the device, it can record there until GPS works.
 * The areas come from [OpenStreetMap](https://www.openstreetmap.org/copyright) and can be incomplete. It's a help, not a guarantee: the rules of the site apply.

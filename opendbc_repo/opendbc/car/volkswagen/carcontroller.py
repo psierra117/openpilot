@@ -6,6 +6,7 @@ from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.interfaces import CarControllerBase
 from opendbc.car.volkswagen import mebcan, mlbcan, mqbcan, pqcan
 from opendbc.car.volkswagen.values import CanBus, CarControllerParams, VolkswagenFlags
+from opendbc.sunnypilot.car.volkswagen.eco_coasting import EcoCoasting
 from opendbc.sunnypilot.car.volkswagen.icbm import IntelligentCruiseButtonManagementInterface
 
 VisualAlert = structs.CarControl.HUDControl.VisualAlert
@@ -61,6 +62,7 @@ class CarController(CarControllerBase, IntelligentCruiseButtonManagementInterfac
     self.distance_bar_frame = 0
     self.gra_acc_counter_last = None
     self.hca_mitigation = HCAMitigation(self.CCP)
+    self.eco_coasting = EcoCoasting(CP_SP, self.CCP.ACC_CONTROL_STEP * DT_CTRL)
 
   def update(self, CC, CC_SP, CS, now_nanos):
     actuators = CC.actuators
@@ -150,8 +152,10 @@ class CarController(CarControllerBase, IntelligentCruiseButtonManagementInterfac
           acc_control = self.CCS.acc_control_value(CS.out.cruiseState.available, CS.out.accFaulted, CC.longActive)
           accel = float(np.clip(actuators.accel, self.CCP.ACCEL_MIN, self.CCP.ACCEL_MAX) if CC.longActive else 0)
           starting = actuators.longControlState == LongCtrlState.pid and (CS.esp_hold_confirmation or CS.out.vEgo < 0.25)
+          # the flag is only set for MQB
+          coasting = {"coasting": True} if self.eco_coasting.update(CS, CC, CC.longActive and not stopping and not starting, accel) else {}
           can_sends.extend(self.CCS.create_acc_accel_control(self.packer_pt, self.CAN.pt, CS.acc_type, CC.longActive, accel,
-                                                             acc_control, stopping, starting, CS.esp_hold_confirmation))
+                                                             acc_control, stopping, starting, CS.esp_hold_confirmation, **coasting))
 
         self.accel_last = accel
 

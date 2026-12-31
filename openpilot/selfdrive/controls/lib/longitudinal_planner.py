@@ -18,6 +18,7 @@ from openpilot.common.swaglog import cloudlog
 
 from openpilot.sunnypilot.selfdrive.car.gear_personality import distance_index
 from openpilot.sunnypilot.selfdrive.controls.lib.longitudinal_planner import LongitudinalPlannerSP
+from openpilot.sunnypilot.selfdrive.controls.lib.eco_roll import EcoRoll
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_lock_ext import PlannerHoldSP
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_up import SpeedUp
 
@@ -47,6 +48,7 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
     self.curve_speed = CurveSpeed(dt)
     self.speed_lock = PlannerHoldSP(dt)
     self.speed_up = SpeedUp(dt)
+    self.eco_roll = EcoRoll(CP, CP_SP, dt)
 
     self.v_desired_filter = FirstOrderFilter(init_v, 2.0, self.dt)
     self.a_cruise = init_a
@@ -132,13 +134,16 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
     self.a_cruise = get_cruise_accel(v_cruise, self.v_desired_filter.x, self.a_cruise, prev_output_a_target, self.dt, a_cruise_min)
     if v_hold is not None:  # speeding up under a speed lock stays gentle
       self.a_cruise = min(self.a_cruise, self.speed_lock.a_max(prev_output_a_target))
+    self.a_cruise = self.eco_roll.update(sm, v_hold is None and not reset_state and not sm['controlsState'].forceDecel, v_ego, v_set, v_cruise,
+                                         self.a_cruise, prev_output_a_target)
     cruise_should_stop = should_stop(v_ego, self.a_cruise)
 
     output_a_target_e2e = self.accel_boost.update(sm, output_a_target_e2e, curve_offset)
     if v_hold is not None:  # the model's mild holding back doesn't count under a speed lock
       output_a_target_e2e = self.speed_lock.lift_e2e(sm['modelV2'], output_a_target_e2e, self.a_cruise, v_hold, curve_offset, self.source)
     else:  # nor right after a higher set speed
-      output_a_target_e2e = self.speed_up.lift(sm, output_a_target_e2e, self.a_cruise, prev_output_a_target, curve_offset, self.source)
+      output_a_target_e2e = self.speed_up.lift(sm, output_a_target_e2e, self.a_cruise, prev_output_a_target, curve_offset, self.source,
+                                               self.eco_roll.a_roll)
 
     candidates = [(output_a_target_mpc, self.mpc.source, output_should_stop_mpc),
                   (self.a_cruise, LongitudinalPlanSource.cruise, cruise_should_stop),

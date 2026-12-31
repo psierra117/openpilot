@@ -476,6 +476,8 @@ struct BackupManagerSP @0xf98d843bfd7004a3 {
 
 struct CarStateSP @0xb86e6369214c01c8 {
   speedLimit @0 :Float32;
+  rollOffset @1 :Float32;  # m/s^2, learned for "Coast in E", see eco_coasting.py
+  coastingAllowed @2 :Bool;  # by the engine, for example not while the particle filter is regenerated
 }
 
 struct LiveMapDataSP @0xf416ec09499d9d19 {

@@ -74,12 +74,38 @@ def test_comes_gradually():
   assert d.hardest > 0.7 and 0. < d.step <= 0.6 * DT_MDL + 1e-6
 
 
-def test_nothing_without_a_higher_set_speed():
+def test_nothing_at_the_set_speed():
   d = Drive()
   d.run(10.)
   assert not d.speed_up.active and d.hardest <= 0.06
-  d.v = 60 / 3.6  # slowed down for something: that's not a higher set speed
+  d.v = d.set - 1.  # a little slower is up to the model
+  d.run(3.)
+  assert not d.speed_up.active and d.hardest <= 0.06
+
+
+def test_falling_behind_starts_it_and_it_holds():
+  d = Drive(kph=100, personality=Personality.relaxed, a_model=-0.12)  # drifts down on a clear road, as on a real drive
   d.run(1.)
+  slowest, d.drops = 100., 0
+  for _ in range(60):
+    d.run(1.)
+    slowest = min(slowest, d.kph)
+  assert slowest > 93 and 99 < d.kph <= 100.5 and d.speed_up.active and d.drops == 0 and d.hardest <= 0.51
+  d.a_model = -0.6  # a reason
+  d.run(DT_MDL)
+  assert d.a <= -0.5
+
+
+@pytest.mark.parametrize("reason", [{"lead": True}, {"right": True}, {"stop": True}, {"curve": -0.2}, {"source": LongitudinalPlanSource.sccVision},
+                                    {"a_model": -0.36}, {"gas": True}, {"brake": True}, {"enabled": False}])
+def test_falling_behind_for_a_reason(reason):
+  d = Drive()
+  for key, value in reason.items():
+    setattr(d, key, value)
+  d.run(0.5)
+  for _ in range(60):
+    d.v = 60 / 3.6
+    d.run(DT_MDL)
   assert not d.speed_up.active
 
 
@@ -94,11 +120,12 @@ def test_the_models_reasons_count(reason):
   d.raise_to(100).run(4.)
   assert d.speed_up.active and d.hardest <= 0.06
   d.run(20.)
-  goes_on = bool({"lead", "curve", "source"} & set(reason))  # the others: doesn't start much later, when it's a surprise
+  # not after a stop or a turn, nor when the model slowed the car down a lot: it would be a surprise
+  goes_on = not {"right", "stop", "a_model"} & set(reason) and reason.get("plan") != -30.  # -30: a planned stop
   assert d.speed_up.active == goes_on and d.hardest <= 0.06
   for key in reason:
     setattr(d, key, {"a_model": 0.05, "plan": None, "curve": 0., "source": LongitudinalPlanSource.cruise}.get(key, False))
-  d.run(0.9 if "curve" not in reason else 0.)
+  d.run(0.9 if {"lead", "source"} & set(reason) else 0.)
   assert d.hardest <= 0.06
   d.run(5.)
   assert (d.hardest > 0.7) == goes_on
@@ -144,8 +171,129 @@ def test_the_driver_ends_it():
   assert not d.speed_up.active
   d = Drive().raise_to(100)
   d.run(2.)
-  d.raise_to(90).run(0.2)
+  d.raise_to(70).run(0.2)
   assert not d.speed_up.active
+
+
+def test_a_lower_set_speed_that_is_still_far_away():
+  d = Drive(kph=25, personality=Personality.aggressive).raise_to(101)
+  d.run(1.)
+  d.raise_to(100)
+  d.hardest = 0.
+  d.run(5.)
+  assert d.speed_up.active and d.hardest > 1.5
+
+
+def test_goes_on_after_mild_slowing_but_not_after_a_lot():
+  for seconds, goes_on in ((6., True), (14., False)):  # 2.4 and 5.6 m/s slower
+    d = Drive(kph=80).raise_to(100)
+    d.a_model = -0.4
+    d.run(seconds)
+    d.a_model, d.hardest = 0.05, 0.
+    d.run(8.)
+    assert (d.hardest > 0.7) == goes_on, seconds
+  d.raise_to(110).run(3.)  # the driver asks for more
+  assert d.hardest > 0.7
+
+
+@pytest.mark.parametrize("reason", [{"lead": True}, {"source": LongitudinalPlanSource.sccVision}])
+@pytest.mark.parametrize("holds", [False, True])
+def test_into_a_village_behind_a_car_or_in_a_curve(reason, holds):
+  d = Drive(kph=100, a_model=-0.12 if holds else 0.05)
+  d.run(20.)
+  assert d.speed_up.active == holds
+  for key, value in reason.items():
+    setattr(d, key, value)
+  d.a_model = -1.
+  d.run(13.)
+  d.lead, d.source, d.a_model = False, LongitudinalPlanSource.cruise, 0.
+  before = d.kph
+  d.run(30.)
+  assert before < 65 and not d.speed_up.active and d.kph < before + 1
+
+
+@pytest.mark.parametrize("reason", [{"lead": True}, {"source": LongitudinalPlanSource.sccVision}])
+@pytest.mark.parametrize("set_kph,slow_kph", [(70, 50), (50, 30), (100, 80), (70, 58)])
+@pytest.mark.parametrize("holds", [False, True])
+def test_into_a_slower_road_behind_a_car_or_in_a_curve(reason, set_kph, slow_kph, holds):
+  d = Drive(kph=set_kph, a_model=-0.12 if holds else 0.05)
+  d.run(40.)
+  assert d.speed_up.active == holds
+  for key, value in reason.items():
+    setattr(d, key, value)
+  d.a_model = -0.6
+  while d.kph > slow_kph:
+    d.run(DT_MDL)
+  d.a_model = 0.
+  d.run(5.)
+  d.lead, d.source = False, LongitudinalPlanSource.cruise
+  d.run(40.)
+  assert not d.speed_up.active and d.kph < slow_kph + 1
+  d.gas = True  # the driver asks
+  d.run(0.3)
+  d.gas = False
+  d.run(15.)
+  assert d.kph > set_kph - 2
+
+
+def test_a_little_slower_behind_a_car():
+  d = Drive(kph=100)
+  d.lead, d.a_model = True, -0.5
+  d.run(4.)
+  d.lead, d.a_model = False, -0.1
+  d.run(20.)
+  assert d.speed_up.active and d.kph > 97
+
+
+@pytest.mark.parametrize("a_model", [-0.8, 0.])  # the model slows down as well, or only cruise does
+def test_after_a_lower_set_speed(a_model):
+  d = Drive(kph=100)
+  d.a_model = a_model
+  d.raise_to(70)
+  while d.kph > 70.5:
+    d.run(DT_MDL)
+  d.a_model = -0.12
+  slowest = 100.
+  for _ in range(60):
+    d.run(1.)
+    slowest = min(slowest, d.kph)
+  assert slowest > 62 and d.kph > 68 and d.speed_up.active
+
+
+def test_rolling_is_not_blocked_by_a_long_turn_signal():
+  d = Drive(kph=100)
+  d.right = True
+  d.run(7.)
+  d.right = False
+  d.run(1.5)
+  assert d.speed_up._over
+  sm = {"radarState": NS(leadOne=NS(present=False), leadTwo=NS(present=False)), "controlsState": NS(curvature=0.),
+        "carState": NS(vEgo=d.v, leftBlinker=False, rightBlinker=False, gasPressed=False),
+        "selfdriveState": NS(personality=Personality.relaxed), "modelV2": NS(velocity=NS(x=[d.v] * len(T)), action=NS(shouldStop=False))}
+  assert d.speed_up.lift(sm, 0., 0.2, 0.19, 0., LongitudinalPlanSource.cruise, 0.2) == pytest.approx(0.2)
+  assert d.speed_up.lift(sm, 0., 0.2, 0.19, 0., LongitudinalPlanSource.cruise) == 0.
+
+
+def test_a_higher_set_speed_while_it_holds():
+  d = Drive(kph=70, a_model=-0.12)
+  d.run(30.)
+  assert d.speed_up.active
+  d.raise_to(110).run(20.)
+  assert d.kph > 105
+
+
+def test_a_village_after_the_set_speed_was_reached():
+  d = Drive(kph=100, a_model=-0.8)
+  d.run(15.)
+  d.a_model = 0.
+  before = d.kph
+  d.run(30.)
+  assert before < 60 and not d.speed_up.active and d.kph < before + 1
+  d.gas = True
+  d.run(0.3)
+  d.gas = False
+  d.run(3.)
+  assert d.speed_up.active
 
 
 def test_the_gas_pedal():
@@ -165,21 +313,7 @@ def test_the_gas_pedal():
   assert d.speed_up.active
 
 
-def test_the_gas_pedal_starts_it():
-  d = Drive()
-  d.set, d.v = 100 / 3.6, 85 / 3.6
-  d.run(6.)
-  d.speed_up.active = False  # was over, the car stays below the set speed
-  d.run(3.)
-  assert not d.speed_up.active
-  d.gas = True
-  d.run(0.3)
-  d.gas = False
-  d.run(15.)
-  assert 98 < d.kph <= 100.5
-
-
-def test_not_after_the_gas_pedal_at_the_set_speed_or_with_the_brake():
+def test_not_after_the_gas_pedal_at_the_set_speed():
   d = Drive()
   d.v = 80 / 3.6
   d.gas = True
@@ -187,13 +321,14 @@ def test_not_after_the_gas_pedal_at_the_set_speed_or_with_the_brake():
   d.gas = False
   d.run(1.)
   assert not d.speed_up.active
+
+
+def test_nothing_while_braking():
   d = Drive().raise_to(100)
   d.run(2.)
   d.brake = True
-  d.run(0.2)
-  d.brake = False
   d.run(2.)
-  assert not d.speed_up.active
+  assert not d.speed_up.active and d.a <= 0.06
 
 
 @pytest.mark.parametrize("personality", [Personality.relaxed, Personality.standard, Personality.aggressive])
