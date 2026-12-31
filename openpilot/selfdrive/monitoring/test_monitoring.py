@@ -422,3 +422,15 @@ class TestRunStepEngagement(OpenpilotTestCase):
     dm.run_step(sm, demo=False)
     assert captured['op_engaged'] == expected_op_engaged
     assert captured['driver_engaged'] == expected_driver_engaged
+
+
+class TestDrivingGears(OpenpilotTestCase):
+  @parameterized.expand([("drive", False), ("sport", False), ("eco", False), ("manumatic", False), ("low", False),
+                         ("park", True), ("reverse", True), ("neutral", True)])
+  def test_wrong_gear(self, gear, wrong):
+    sm = _build_sm(False, False, False, False)
+    sm['carState'].gearShifter = gear
+    dm = DriverMonitoring()
+    with patch.object(dm, '_update_events') as update:
+      dm.run_step(sm)
+    assert update.call_args.kwargs['wrong_gear'] == wrong
