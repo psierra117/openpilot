@@ -110,8 +110,8 @@ sections:
   - key: ShowNextSpeedLimit
     widget: toggle
     title: Show Next Speed Limit
-    description: On the comma four, show the next speed limit from the map as a sign with the distance to it. When off,
-      the sign only appears while Speed Limit Assist asks to confirm a limit. It does not affect driving. The OpenStreetMap database of the location must be downloaded.
+    description: On the comma four, show the next speed limit from the map as a sign with the distance to it. It is to the right
+      of the current limit. When off, it only appears while RESUME takes it early. It does not affect driving. The OpenStreetMap database of the location must be downloaded.
   - key: StandstillBrakeAlert
     widget: toggle
     title: Standstill Brake Alert

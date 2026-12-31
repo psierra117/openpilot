@@ -1,8 +1,10 @@
 import json
+from itertools import pairwise
 from types import SimpleNamespace
 
 import pytest
 
+from openpilot.cereal import messaging
 from openpilot.selfdrive.ui.sunnypilot.mici.onroad import speed_limit_ahead as sign_module
 from openpilot.selfdrive.ui.sunnypilot.mici.onroad.speed_limit_ahead import CameraSigns, UpcomingLimit, condition, format_distance
 
@@ -23,7 +25,7 @@ def test_format_distance(meters, metric, imperial):
 
 
 def plan_message(limit, offer_id):
-  return SimpleNamespace(speedLimit=SimpleNamespace(resolver=SimpleNamespace(speedLimitLast=limit, source=2),
+  return SimpleNamespace(speedLimit=SimpleNamespace(resolver=SimpleNamespace(speedLimitLast=limit, speedLimit=limit, source=2),
                                                     assist=SimpleNamespace(state=0, pace=0, early=0, earlyLimit=0.),
                                                     camera=SimpleNamespace(offerId=offer_id)))
 
@@ -80,7 +82,7 @@ def test_what_it_shows(mocker, toggle, asking, limit, expected):
   for name in ("draw_circle_v", "draw_text_ex"):
     mocker.patch.object(sign_module.rl, name)
   plan = plan_message(limit, 0)
-  mocker.patch.object(sign_module, "ui_state", SimpleNamespace(is_metric=True, show_next_speed_limit=toggle, sm={
+  mocker.patch.object(sign_module, "ui_state", SimpleNamespace(is_metric=True, show_next_speed_limit=toggle, tsr_mode=2, speed_limit_mode=3, sm={
     "selfdriveState": SimpleNamespace(alertType="speedLimitPreActive/warning" if asking else ""),
     "longitudinalPlanSP": plan}))
   sign = sign_module.SpeedLimitAheadSign()
@@ -126,7 +128,7 @@ def test_draws_the_condition(mocker, extra, asking, expected):
     mocker.patch.object(sign_module.rl, name)
   mocker.patch.object(sign_module.time, "monotonic", return_value=100.)
   plan = plan_message(80 / 3.6, 99_000)
-  mocker.patch.object(sign_module, "ui_state", SimpleNamespace(is_metric=True, show_next_speed_limit=False, sm={
+  mocker.patch.object(sign_module, "ui_state", SimpleNamespace(is_metric=True, show_next_speed_limit=False, tsr_mode=2, speed_limit_mode=3, sm={
     "selfdriveState": SimpleNamespace(alertType="speedLimitPreActive/warning" if asking else ""), "longitudinalPlanSP": plan}))
   sign = sign_module.SpeedLimitAheadSign()
   sign._camera.receive(json.dumps({"signs": [camera_sign(99_000, 80, **extra)]}).encode(), 100.)
@@ -140,7 +142,8 @@ def test_draws_the_condition(mocker, extra, asking, expected):
   (0.2, 2, 1, False, False, "white"),  # Speed Limit Assist isn't on, nothing is offered
   (3., 2, 3, False, False, None),  # no pictures
   (0.2, 2, 3, True, False, None),  # the set speed is there
-  (0.2, 2, 3, False, True, None),  # a sign is there
+  (0.2, 2, 3, False, True, "green"),  # below a sign
+  (3., 2, 3, False, True, None),
 ])
 def test_the_eye(mocker, picture_age, tsr, sla, hidden, sign_shown, expected):
   mocker.patch.object(sign_module.gui_app, "font", return_value=None)
@@ -162,26 +165,15 @@ def test_the_eye(mocker, picture_age, tsr, sla, hidden, sign_shown, expected):
     sign.render(sign_module.rl.Rectangle(60, 0, 476, 240), hidden, mocker.Mock())
   assert not sign._broken and draw.called == (expected is not None)
   if expected:
-    color = draw.call_args.args[-1]
+    position, color = draw.call_args.args[1], draw.call_args.args[-1]
+    assert (position.y > sign_module.MARGIN + 2 * sign_module.RADIUS) == sign_shown and draw.call_count == 1
     assert (color.r == 255) == (expected == "white")
 
 
 def taken_messages(state, limit, event="", source=2):
   return {"selfdriveState": SimpleNamespace(alertType=event), "longitudinalPlanSP": SimpleNamespace(speedLimit=SimpleNamespace(
-    resolver=SimpleNamespace(speedLimitLast=limit, source=source), assist=SimpleNamespace(state=state, pace=0, early=0, earlyLimit=0.),
+    resolver=SimpleNamespace(speedLimitLast=limit, speedLimit=limit, source=source), assist=SimpleNamespace(state=state, pace=0, early=0, earlyLimit=0.),
     camera=SimpleNamespace(offerId=0)))}
-
-
-def test_a_limit_taken_over_is_new_for_a_few_seconds():
-  taken, State = sign_module.TakenLimit(), sign_module.State
-  taken.update(taken_messages(State.active, 20., "speedLimitActive/warning"), 100.)
-  assert taken.new(104.9) and taken.is_limit(20.) and not taken.is_limit(22.)
-  taken.update(taken_messages(State.active, 20., "speedLimitActive/warning"), 104.9)
-  assert not taken.new(105.1) and taken.is_limit(20.)  # the glow stays while the sign is there
-  taken.update(taken_messages(State.active, 25., "speedLimitActive/warning"), 106.)  # the next one during the event
-  assert taken.new(110.)
-  taken.update(taken_messages(State.inactive, 25.), 107.)  # the driver chose another speed
-  assert not taken.new(107.) and not taken.is_limit(25.)
 
 
 @pytest.mark.parametrize("state,glows", [("active", True), ("adapting", True), ("preActive", False), ("inactive", False)])
@@ -192,13 +184,13 @@ def test_the_glow(mocker, state, glows):
     mocker.patch.object(sign_module.rl, name)
   glow = mocker.patch.object(sign_module, "draw_glow")
   mocker.patch.object(sign_module.time, "monotonic", return_value=100.)
-  sm = taken_messages(getattr(sign_module.State, state), 100 / 3.6, "speedLimitActive/warning" if glows else "")
+  sm = taken_messages(getattr(sign_module.State, state), 100 / 3.6, "")
   mocker.patch.object(sign_module, "ui_state", SimpleNamespace(is_metric=True, show_next_speed_limit=False, sm=sm, tsr_mode=0, speed_limit_mode=3))
   sign = sign_module.SpeedLimitAheadSign()
-  sign._taken.update(sm, 100.)
+  sign._taken.update(sm)
   for _ in range(30):
     sign.render(sign_module.rl.Rectangle(60, 0, 476, 240), False, mocker.Mock())
-  assert not sign._broken and glow.called == glows and (sign._limit_text == "100") == glows
+  assert not sign._broken and glow.called == glows and sign._limit_text == "100"  # it stays, only the glow says that it counts
 
 
 def test_the_sign_replaces_the_text(mocker):
@@ -209,7 +201,7 @@ def test_the_sign_replaces_the_text(mocker):
     assert (alert_renderer.get_shown_alert() is not None) == text
 
 
-@pytest.mark.parametrize("limit,road,extra,meters", [(120, "A 1", {}, 700.), (70, "B 1", {}, 800.), (70, "Side road", {}, 800.), (50, "", {}, 300.),
+@pytest.mark.parametrize("limit,road,extra,meters", [(120, "A 1", {}, 1200.), (70, "B 1", {}, 800.), (70, "Side road", {}, 800.), (50, "", {}, 300.),
                                                     (80, "", {"length": 500}, 580.), (80, "", {"length": 3000}, 800.)])
 def test_how_long_a_camera_sign_stays(limit, road, extra, meters):
   assert sign_module.hold_m(camera_sign(1, limit, **extra), road) == pytest.approx(meters)
@@ -256,7 +248,8 @@ def test_where_the_limit_comes_from(mocker, camera, offer, expected):
 
 
 @pytest.mark.parametrize("early,pace,color,res", [("available", "none", None, True), ("accepted", "slowing", "YELLOW_GLOW", False),
-                                                  ("accepted", "tooFast", "RED_GLOW", False), ("accepted", "reached", "GREEN_GLOW", False),
+                                                  ("accepted", "tooFast", "RED_GLOW", False), ("accepted", "speedingUp", "BLUE_GLOW", False),
+                                                  ("accepted", "reached", "GREEN_GLOW", False),
                                                   ("none", "none", None, None)])
 def test_the_next_limit_can_be_taken_early(mocker, early, pace, color, res):
   mocker.patch.object(sign_module.gui_app, "font", return_value=None)
@@ -268,23 +261,73 @@ def test_the_next_limit_can_be_taken_early(mocker, early, pace, color, res):
   sm = taken_messages(sign_module.State.active, 100 / 3.6)
   assist = sm["longitudinalPlanSP"].speedLimit.assist
   assist.early, assist.pace, assist.earlyLimit = getattr(sign_module.EarlyState, early), getattr(sign_module.Pace, pace), 70 / 3.6
-  mocker.patch.object(sign_module, "ui_state", SimpleNamespace(is_metric=True, show_next_speed_limit=False, sm=sm))
+  mocker.patch.object(sign_module, "ui_state", SimpleNamespace(is_metric=True, show_next_speed_limit=False, sm=sm, tsr_mode=2, speed_limit_mode=3))
   sign = sign_module.SpeedLimitAheadSign()
   sign._upcoming.update(0.05, 0., map_data(70 / 3.6, 600.))
-  sign._taken.update(sm, 100.)
+  sign._taken.update(sm)
   for _ in range(30):
     sign.render(sign_module.rl.Rectangle(60, 0, 476, 240), False, mocker.Mock())
-  assert not sign._broken and (sign._limit_text == "70") == (early != "none")
-  assert (glow.call_args.args[3] if glow.called else None) == (getattr(sign_module, color) if color else None)
+  assert not sign._broken and sign._limit_text == "100"
+  assert (sign._next_limit == pytest.approx(70 / 3.6)) == (early != "none")  # beside the current one
+  glows = {call.args[0].x: call.args[3] for call in glow.call_args_list}
+  assert glows.pop(min(glows)) == sign_module.GREEN_GLOW  # the current one keeps its color
+  assert list(glows.values()) == ([getattr(sign_module, color)] if color else [])
   assert any(c.args[1] == "RES" for c in sign_module.rl.draw_text_ex.call_args_list) == bool(res)
 
 
-def test_yellow_until_slow_enough():
-  taken, State, Pace = sign_module.TakenLimit(), sign_module.State, sign_module.Pace
-  sm = taken_messages(State.active, 20.)
-  sm["longitudinalPlanSP"].speedLimit.assist.pace = Pace.slowing
-  taken.update(sm, 100.)
-  taken.update(sm, 130.)
-  sm["longitudinalPlanSP"].speedLimit.assist.pace = Pace.reached
-  taken.update(sm, 130.1)
-  assert taken.new(134.) and not taken.new(136.) and sign_module.glow_color(taken.pace) == sign_module.GREEN_GLOW
+@pytest.mark.parametrize("pace,color", [("reached", "GREEN_GLOW"), ("slowing", "YELLOW_GLOW"), ("tooFast", "RED_GLOW"), ("speedingUp", "BLUE_GLOW"),
+                                        ("heldBack", "WHITE_GLOW")])
+def test_the_colors(pace, color):
+  assert sign_module.glow_color(getattr(sign_module.Pace, pace)) == getattr(sign_module, color)
+  message = messaging.new_message("longitudinalPlanSP").longitudinalPlanSP
+  message.speedLimit.assist.pace = pace
+  assert sign_module.glow_color(message.as_reader().speedLimit.assist.pace) == getattr(sign_module, color)
+
+
+@pytest.mark.parametrize("mode,known,ahead,expected", [(3, 50, 0, "50"), (1, 50, 0, "50"), (0, 50, 0, ""), (3, 0, 0, ""), (3, 0, 70, "70")])
+def test_the_current_limit_is_always_shown(mocker, mode, known, ahead, expected):
+  mocker.patch.object(sign_module.gui_app, "font", return_value=None)
+  mocker.patch.object(sign_module, "measure_text_cached", return_value=SimpleNamespace(x=10, y=10))
+  for name in ("draw_circle_v", "draw_text_ex"):
+    mocker.patch.object(sign_module.rl, name)
+  glow = mocker.patch.object(sign_module, "draw_glow")
+  sm = taken_messages(sign_module.State.inactive, known / 3.6)
+  mocker.patch.object(sign_module, "ui_state", SimpleNamespace(is_metric=True, show_next_speed_limit=True, sm=sm, tsr_mode=0, speed_limit_mode=mode))
+  sign = sign_module.SpeedLimitAheadSign()
+  sign._taken.update(sm)
+  if ahead:
+    sign._upcoming.update(0.05, 0., map_data(ahead / 3.6, 300.))
+  for _ in range(30):
+    sign.render(sign_module.rl.Rectangle(60, 0, 476, 240), False, mocker.Mock())
+  assert not sign._broken and sign._limit_text == expected and not glow.called
+
+
+@pytest.mark.parametrize("state,read,ahead,expected", [
+  ("active", 70, 0, [("100", True, True), ("70", True, False)]),  # beside the limit in use, that one is from the camera as well (source)
+  ("active", 70, 50, [("100", True, True), ("70", True, False), ("50", False, False)]),  # and the map's next limit
+  ("active", 70, 70, [("100", True, True), ("70", False, False)]),  # the camera read the map's next one
+  ("active", 100, 0, [("100", True, True)]),
+  ("inactive", 70, 0, [("70", True, False)]),  # the driver chose another speed
+])
+@pytest.mark.parametrize("tsr", [1, 2])
+def test_another_limit_from_the_camera(mocker, tsr, state, read, ahead, expected):
+  mocker.patch.object(sign_module.gui_app, "font", return_value=None)
+  mocker.patch.object(sign_module, "measure_text_cached", return_value=SimpleNamespace(x=10, y=10))
+  for name in ("draw_circle_v", "draw_text_ex"):
+    mocker.patch.object(sign_module.rl, name)
+  mocker.patch.object(sign_module.time, "monotonic", return_value=100.)
+  sm = taken_messages(getattr(sign_module.State, state), 100 / 3.6, source=sign_module.Source.car)
+  mocker.patch.object(sign_module, "ui_state", SimpleNamespace(is_metric=True, show_next_speed_limit=True, sm=sm, tsr_mode=tsr, speed_limit_mode=3))
+  sign = sign_module.SpeedLimitAheadSign()
+  sign._taken.update(sm)
+  sign._camera.receive(json.dumps({"signs": [camera_sign(99_000, read)]}).encode(), 100.)
+  if ahead:
+    sign._upcoming.update(0.05, 0., map_data(ahead / 3.6, 300.))
+  draw = mocker.patch.object(sign, "_draw_sign")
+  for _ in range(30):
+    draw.reset_mock()
+    sign.render(sign_module.rl.Rectangle(60, 0, 476, 240), False, mocker.Mock())
+  assert not sign._broken
+  assert [(c.args[1], c.args[3], c.args[4] > 0.5) for c in draw.call_args_list] == expected
+  x = [c.args[0].x for c in draw.call_args_list]
+  assert all(b - a == pytest.approx(2 * sign_module.RADIUS + sign_module.NEXT_GAP) for a, b in pairwise(x))

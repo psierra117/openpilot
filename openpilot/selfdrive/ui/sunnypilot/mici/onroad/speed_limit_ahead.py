@@ -1,13 +1,14 @@
 """
-The map's next speed limit as a small road sign with the distance to it, for the comma four.
-With ShowNextSpeedLimit: at the top left while the set speed isn't. While Speed Limit Assist asks to confirm a limit, its
-sign is always shown, with the distance if it's still ahead.
-A limit Speed Limit Assist has taken over is shown with a glow: green, yellow while the car is still too fast, red when the
-driver should brake. It stays for a few seconds at least once the car is slow enough. "RES" on the map's next limit: RESUME takes it now.
-With TrafficSignRecognition: also each limit the camera reads, until it ends or for about the distance to the next sign. The
-map's next limit is then to the right of it. A clock: only at times, a drop: when wet, an arrow with m: for a certain
-distance, a question mark: the supplementary sign wasn't clear. A small eye or map says where a limit comes from. While
-there's no sign, an eye says that it's looking for signs: white if it only shows them, green if they are offered to Speed
+Speed limits as small road signs at the top left of the comma four, while the set speed isn't shown there.
+The current limit, as long as one is known and the Speed Limit mode isn't off. With a glow while Speed Limit Assist drives with
+it: green at about the limit, yellow above it, red when the driver should brake, blue while the car speeds up to it, white when
+something holds it back. Without a glow it doesn't count: declined, or the driver chose another speed.
+The map's next limit and the distance to it are to the right, with ShowNextSpeedLimit or when RESUME takes it now ("RES").
+While Speed Limit Assist asks to confirm a limit, only that one is shown, with the distance if it's still ahead.
+With TrafficSignRecognition: also each limit the camera reads, until it ends or for a certain distance. It's beside the limit
+in use if that is another one. A clock: only at times, a drop: when wet, an arrow with m: for a certain distance, a question
+mark: the supplementary sign wasn't clear. A small eye or map at the sign says where a limit comes from. An eye below the
+sign, or in its place, says that it's looking for signs: white if it only shows them, green if they are offered to Speed
 Limit Assist.
 """
 import json
@@ -42,12 +43,13 @@ BADGE = 17
 RED = (201, 34, 49)
 MAP_TIMEOUT_S = 3.0
 NEAR_SIGN_M = 50.
-TAKEN_S = 5.
 GLOW_WIDTH, GLOW_STEPS = 14, 7
 GREEN_GLOW, YELLOW_GLOW, RED_GLOW = (40, 235, 100), (255, 205, 0), (255, 25, 35)
+BLUE_GLOW, WHITE_GLOW = (30, 120, 255), (255, 255, 255)
 RES_SIZE = (52, 24)
 # signs are repeated every 390 to 560 m on motorways and 400 to 760 m on country roads (measured)
-HOLD_MOTORWAY_M, HOLD_COUNTRY_M, HOLD_TOWN_M = 700., 800., 300.
+# on motorways it's enough for one missed sign, elsewhere limits often end at junctions
+HOLD_MOTORWAY_M, HOLD_COUNTRY_M, HOLD_TOWN_M = 1200., 800., 300.
 TOWN_LIMIT = 50
 MOTORWAY = re.compile(r"A ?\d")
 TURN = math.radians(45.)  # onto another road: the sign was for the old one
@@ -55,6 +57,7 @@ CAMERA_SIGN_S, CAMERA_NEXT_S = 8., 4.  # shorter if another one is waiting
 CAMERA_OLD_S = 12.
 EYE_SIZE = (48, 34)
 SOURCE_EYE_SIZE = (34, 24)
+EYE_BELOW = 70  # from the sign's center
 NEXT_GAP = 34  # between two signs
 EYE_TIMEOUT_S = 2.  # it sends a message after each picture
 EYE_OPACITY = 0.6
@@ -164,7 +167,7 @@ class CameraSigns:
 
 
 def glow_color(pace) -> tuple[int, int, int]:
-  return RED_GLOW if pace == Pace.tooFast else YELLOW_GLOW if pace == Pace.slowing else GREEN_GLOW
+  return {Pace.tooFast: RED_GLOW, Pace.slowing: YELLOW_GLOW, Pace.speedingUp: BLUE_GLOW, Pace.heldBack: WHITE_GLOW}.get(getattr(pace, "raw", pace), GREEN_GLOW)
 
 
 def draw_glow(center: rl.Vector2, radius: float, opacity: int, color: tuple[int, int, int]) -> None:
@@ -176,28 +179,16 @@ class TakenLimit:
   """The limit Speed Limit Assist is driving with"""
   def __init__(self):
     self.limit = 0.  # m/s, 0 if the driver chose another speed
+    self.known = 0.  # the current one, also if it isn't taken
     self.pace = Pace.none
     self.early_state = EarlyState.none  # the map's next limit, before Speed Limit Assist asks about it
     self.early_limit = 0.
-    self._until = 0.
-    self._event = False
-    self._limit_shown = 0.
 
-  def update(self, sm, now: float) -> None:
+  def update(self, sm) -> None:
     speed_limit = sm["longitudinalPlanSP"].speedLimit
     self.limit = speed_limit.resolver.speedLimitLast if speed_limit.assist.state in TAKEN_STATES else 0.
-    event = sm["selfdriveState"].alertType.startswith(("speedLimitActive/", "speedLimitChanged/"))
+    self.known = speed_limit.resolver.speedLimit if ui_state.speed_limit_mode else 0.
     self.pace, self.early_state, self.early_limit = speed_limit.assist.pace, speed_limit.assist.early, speed_limit.assist.earlyLimit
-    if event and (not self._event or self.limit != self._limit_shown):
-      self._until, self._limit_shown = now + TAKEN_S, self.limit
-    self._event = event
-    if self.limit > 0. and self.early_state != EarlyState.accepted and self.pace in (Pace.slowing, Pace.tooFast):
-      self._until, self._limit_shown = now + TAKEN_S, self.limit  # until the car is slow enough, and then green for a moment
-    if self.limit <= 0.:
-      self._until = 0.
-
-  def new(self, now: float) -> bool:
-    return now < self._until
 
   def is_early(self, limit: float, state) -> bool:
     return self.early_state == state and abs(limit - self.early_limit) < 0.1
@@ -218,6 +209,8 @@ class SpeedLimitAheadSign:
     self._glow = self._next_glow = GREEN_GLOW
     self._next_filter = FirstOrderFilter(0., 0.1, 1 / gui_app.target_fps)
     self._next_limit = 0.
+    self._other_filter = FirstOrderFilter(0., 0.1, 1 / gui_app.target_fps)
+    self._other_sign: dict = {}
     self._from_camera = False
     self._source_eye = None
     self._font = gui_app.font(FontWeight.BOLD)
@@ -226,8 +219,9 @@ class SpeedLimitAheadSign:
     self._limit_text = ""
     self._distance_text = ""
     self._condition = ""
-    self._eye = None
+    self._eyes: dict = {}
     self._eye_filter = FirstOrderFilter(0., 0.1, 1 / gui_app.target_fps)
+    self._small_eye_filter = FirstOrderFilter(0., 0.1, 1 / gui_app.target_fps)
     self._last_picture = -EYE_TIMEOUT_S
 
   def update(self) -> None:
@@ -248,7 +242,7 @@ class SpeedLimitAheadSign:
   def _update(self) -> None:
     sm = ui_state.sm
     self._upcoming.update(rl.get_frame_time(), sm["carState"].vEgo, sm["liveMapDataSP"] if sm.updated["liveMapDataSP"] else None)
-    self._taken.update(sm, time.monotonic())
+    self._taken.update(sm)
     self._camera.drive(sm["carState"].vEgo * rl.get_frame_time(), sm["controlsState"].curvature, sm["liveMapDataSP"].roadName)
     if sm.updated[TSR_SERVICE]:
       self._last_picture = time.monotonic()
@@ -268,35 +262,40 @@ class SpeedLimitAheadSign:
       plan = ui_state.sm["longitudinalPlanSP"].speedLimit
       limit, show = plan.resolver.speedLimitLast, plan.resolver.speedLimitLast > 0.
       sign, from_camera = self._camera.signs.get(plan.camera.offerId, {}), plan.camera.offerId != 0
-    elif self._taken.new(now) and not (camera_sign is not None and self._taken.is_limit(camera_sign["limit"] * CV.KPH_TO_MS)):
-      limit, show = self._taken.limit, True
-      from_camera = ui_state.sm["longitudinalPlanSP"].speedLimit.resolver.source == Source.car
-    elif camera_sign is not None:
+    elif camera_sign is not None and (self._taken.limit <= 0. or self._taken.is_limit(camera_sign["limit"] * CV.KPH_TO_MS)):
       limit, distance, sign, from_camera, show = camera_sign["limit"] * CV.KPH_TO_MS, camera_sign["distance"], camera_sign, True, True
+    elif self._taken.limit > 0. or self._taken.known > 0.:
+      limit, show = self._taken.limit or self._taken.known, True
+      from_camera = ui_state.sm["longitudinalPlanSP"].speedLimit.resolver.source == Source.car
     elif show_next:
       distance, show = self._upcoming.distance, True
     if show and not from_camera and next_valid and abs(limit - next_limit) < 0.1:
       distance = self._upcoming.distance
     next_beside = show and not asking and show_next and distance <= 0. and abs(limit - next_limit) > 0.1
+    other = camera_sign["limit"] * CV.KPH_TO_MS if camera_sign is not None else 0.  # not the one in use
+    other_beside = other > 0. and show and not asking and distance <= 0. and abs(limit - other) > 0.1 and not (next_beside and abs(next_limit - other) < 0.1)
 
     alpha = self._alpha_filter.update(show and not hidden)
     is_next = show and not next_beside and distance > 0. and abs(limit - next_limit) < 0.1
     taken = show and not asking and self._taken.is_limit(limit)
-    if (is_next and accepted) or taken:
-      # while a limit is taken early, the pace is about that one
-      self._glow = glow_color(self._taken.pace if (is_next and accepted) or not accepted else Pace.reached)
+    # while a limit is taken early, the pace is about that one, and the current one keeps its color
+    if self._taken.pace != Pace.none and ((is_next and accepted) or (taken and not accepted)):
+      self._glow = glow_color(self._taken.pace)
     glow = self._glow_filter.update((is_next and accepted and not asking) or taken)
     if next_beside and accepted:
       self._next_glow = glow_color(self._taken.pace)
     next_glow = self._next_glow_filter.update(next_beside and accepted)
     next_alpha = self._next_filter.update(next_beside and not hidden)
+    other_alpha = min(alpha, self._other_filter.update(other_beside and not hidden))
     if show:
       self._limit_text = self._format_limit(limit)
       self._distance_text = format_distance(distance, ui_state.is_metric) if distance > 0. else ""
       self._condition, self._from_camera = condition(sign), from_camera
     if next_beside:
       self._next_limit = next_limit
-    self._draw_eye(rect, not hidden and not show and alpha < 0.05)
+    if other_beside:
+      self._other_sign = camera_sign
+    self._draw_eye(rect, not hidden and not show and alpha < 0.05, not hidden and show)
     if alpha < 1e-2 or not self._limit_text:
       return
 
@@ -304,10 +303,16 @@ class SpeedLimitAheadSign:
     self._draw_sign(center, self._limit_text, alpha, self._from_camera, glow, self._glow)
     if is_next and available:
       self._draw_res(center, alpha)
-    if self._condition:
-      self._draw_condition(rl.Vector2(center.x + RADIUS * 0.85, center.y + RADIUS * 0.72), int(255 * 0.95 * alpha))
+    self._draw_condition(center, self._condition, alpha)
     if self._distance_text:
       draw_text(self._font_distance, self._distance_text, rl.Vector2(center.x + RADIUS + 18, center.y - 24), 40, alpha, rect)
+    if other_alpha > 1e-2:
+      center = rl.Vector2(center.x + 2 * RADIUS + NEXT_GAP, center.y)
+      self._draw_sign(center, self._format_limit(self._other_sign["limit"] * CV.KPH_TO_MS), other_alpha, True, 0., GREEN_GLOW)
+      self._draw_condition(center, condition(self._other_sign), other_alpha)
+      if self._other_sign["distance"] > 0 and next_alpha <= 1e-2:
+        draw_text(self._font_distance, format_distance(self._other_sign["distance"], ui_state.is_metric), rl.Vector2(center.x + RADIUS + 18, center.y - 24), 40,
+                  other_alpha, rect)
     if next_alpha > 1e-2:
       center = rl.Vector2(center.x + 2 * RADIUS + NEXT_GAP, center.y)
       self._draw_sign(center, self._format_limit(self._next_limit), min(alpha, next_alpha), False, next_glow, self._next_glow)
@@ -360,31 +365,37 @@ class SpeedLimitAheadSign:
         panel = [rl.Vector2(left, y - 9 - fold), rl.Vector2(left, y + 9 - fold), rl.Vector2(left + 7.5, y + 9 + fold), rl.Vector2(left + 7.5, y - 9 + fold)]
         rl.draw_triangle_fan(panel, len(panel), color)
 
-  def _draw_eye(self, rect: rl.Rectangle, free: bool) -> None:
-    """Traffic Sign Recognition is running: not only turned on, pictures are being looked at"""
-    alpha = self._eye_filter.update(free and time.monotonic() - self._last_picture < EYE_TIMEOUT_S)
-    if alpha < 1e-2:
-      return
-    if self._eye is None:
-      self._eye = gui_app.texture("icons_mici/onroad/driver_monitoring/eye.png", *EYE_SIZE)
+  def _draw_eye(self, rect: rl.Rectangle, free: bool, below: bool) -> None:
+    """Traffic Sign Recognition is running: not only turned on, pictures are being looked at. Smaller below a sign"""
+    running = time.monotonic() - self._last_picture < EYE_TIMEOUT_S
     offered = ui_state.tsr_mode == TsrMode.assist and ui_state.speed_limit_mode == SpeedLimitMode.assist
     color = (70, 220, 110) if offered else (255, 255, 255)
-    pos = rl.Vector2(rect.x + MARGIN + RADIUS - self._eye.width / 2, rect.y + MARGIN + RADIUS - self._eye.height / 2)
-    rl.draw_texture_ex(self._eye, pos, 0., 1., rl.Color(*color, int(255 * EYE_OPACITY * alpha)))
+    x, y = rect.x + MARGIN + RADIUS, rect.y + MARGIN + RADIUS
+    for size, y_eye, shown, alpha_filter in ((EYE_SIZE, y, free, self._eye_filter), (SOURCE_EYE_SIZE, y + EYE_BELOW, below, self._small_eye_filter)):
+      alpha = alpha_filter.update(shown and running)
+      if alpha < 1e-2:
+        continue
+      if size not in self._eyes:
+        self._eyes[size] = gui_app.texture("icons_mici/onroad/driver_monitoring/eye.png", *size)
+      eye = self._eyes[size]
+      rl.draw_texture_ex(eye, rl.Vector2(x - eye.width / 2, y_eye - eye.height / 2), 0., 1., rl.Color(*color, int(255 * EYE_OPACITY * alpha)))
 
-  def _draw_condition(self, center: rl.Vector2, opacity: int) -> None:
+  def _draw_condition(self, sign_center: rl.Vector2, name: str, alpha: float) -> None:
+    if not name:
+      return
+    center, opacity = rl.Vector2(sign_center.x + RADIUS * 0.85, sign_center.y + RADIUS * 0.72), int(255 * 0.95 * alpha)
     black, white = rl.Color(0, 0, 0, opacity), rl.Color(255, 255, 255, opacity)
     rl.draw_circle_v(center, BADGE, black)
     rl.draw_circle_v(center, BADGE - 2.5, white)
-    if self._condition == "time":
+    if name == "time":
       rl.draw_line_ex(center, rl.Vector2(center.x, center.y - 10), 3, black)
       rl.draw_line_ex(center, rl.Vector2(center.x + 7, center.y + 4), 3, black)
-    elif self._condition == "wet":
+    elif name == "wet":
       blue = rl.Color(30, 110, 220, opacity)
       rl.draw_circle_v(rl.Vector2(center.x, center.y + 3.5), 6.5, blue)
       drop = [rl.Vector2(center.x, center.y - 11), rl.Vector2(center.x - 6, center.y + 1), rl.Vector2(center.x + 6, center.y + 1)]
       rl.draw_triangle_fan(drop, len(drop), blue)
-    elif self._condition == "has_length":
+    elif name == "has_length":
       x = center.x - 7
       for end in (rl.Vector2(x, center.y + 8), rl.Vector2(x - 4, center.y - 3), rl.Vector2(x + 4, center.y - 3)):
         rl.draw_line_ex(rl.Vector2(x, center.y - 8), end, 2.5, black)

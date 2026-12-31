@@ -94,7 +94,7 @@ class LongitudinalPlannerSP:
                     self.camera_limit.force_confirm or self.resolver.force_confirm, taken_early)
     if taken_early:
       self.early_limit.done()
-    self._update_pace(CS, long_enabled, long_override)
+    self._update_pace(CS, a_ego, long_enabled, long_override)
 
     targets = {
       LongitudinalPlanSource.cruise: (v_cruise, a_ego),
@@ -114,7 +114,7 @@ class LongitudinalPlannerSP:
     self.speed_limit_a_min = min(a_min, firm)
     return self.output_v_target, self.output_a_target
 
-  def _update_pace(self, CS, long_enabled: bool, long_override: bool) -> None:
+  def _update_pace(self, CS, a_target: float, long_enabled: bool, long_override: bool) -> None:
     target, distance = 0., 0.
     if self.early_limit.accepted > 0.:
       target, distance = self.resolver.get_target_speed(self.early_limit.accepted), self.resolver.ahead.coming[1]
@@ -122,7 +122,9 @@ class LongitudinalPlannerSP:
         return
     elif long_enabled and self.sla.is_active:
       target, distance = self.resolver.speed_limit_final_last, self.resolver.distance
-    if self.limit_pace.update(CS.vEgo, target, distance, long_override or CS.brakePressed or CS.gasPressed or self.firm_brake.active):
+    driver_acts = long_override or CS.brakePressed or CS.gasPressed or self.firm_brake.active
+    accel = CS.aEgo if CS.gasPressed else a_target
+    if self.limit_pace.update(CS.vEgo, target, distance, driver_acts, accel, self.early_limit.accepted > 0.):
       self.events_sp.add(EventNameSP.speedLimitTooFast)
 
   def _update_curve_speed(self) -> None:
