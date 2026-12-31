@@ -729,6 +729,26 @@
               ]
             },
             {
+              "key": "JunctionSlowDown",
+              "widget": "toggle",
+              "title": "Slow Down for Junctions (Experimental)",
+              "description": "Slows the car down early for a junction from sunnypilot's downloaded maps, before the driving model sees it. To 30 km/h (20 mph) where the road ends, at a give way sign or roundabout, and with the turn signal on for the road you can turn into, above 60 km/h only after 3 s. To 20 km/h (12 mph) at a stop sign. It starts 250 m before it at the earliest, later when slower. It doesn't stop or turn and doesn't know other traffic. The gas pedal, + or RESUME ends it for that junction. Signs are downloaded from OpenStreetMap while the car is off.",
+              "visibility": [
+                {
+                  "type": "capability",
+                  "field": "volkswagen_mqb",
+                  "equals": true
+                }
+              ],
+              "enablement": [
+                {
+                  "type": "capability",
+                  "field": "has_longitudinal_control",
+                  "equals": true
+                }
+              ]
+            },
+            {
               "key": "IntelligentCruiseButtonManagement",
               "widget": "toggle",
               "title": "Intelligent Cruise Button Management (ICBM) (Alpha)",

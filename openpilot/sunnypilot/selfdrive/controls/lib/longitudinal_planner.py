@@ -10,6 +10,7 @@ from opendbc.car import structs
 from openpilot.common.constants import CV
 from openpilot.selfdrive.car.cruise import V_CRUISE_MAX
 from openpilot.selfdrive.controls.lib.curve_speed import CurveSpeed
+from openpilot.sunnypilot.junctions.slow_down import JunctionPlanner
 from openpilot.sunnypilot.selfdrive.car.mqb import gateway_missing
 from openpilot.sunnypilot.selfdrive.controls.lib.e2e_alerts_helper import E2EAlertsHelper
 from openpilot.sunnypilot.selfdrive.controls.lib.firm_brake import FirmBrake
@@ -25,6 +26,7 @@ from openpilot.sunnypilot.selfdrive.selfdrived.events import EventsSP
 from openpilot.sunnypilot.models.helpers import get_active_bundle
 
 LongitudinalPlanSource = custom.LongitudinalPlanSP.LongitudinalPlanSource
+AssistState = custom.LongitudinalPlanSP.SpeedLimit.AssistState
 EventNameSP = custom.OnroadEventSP.EventName
 
 
@@ -51,6 +53,8 @@ class LongitudinalPlannerSP:
     self.early_limit = EarlyLimit()
     self.limit_pace = LimitPace()
     self.firm_brake = FirmBrake()
+    self.junctions = JunctionPlanner()
+    self.driver_goes_on = False  # + or RESUME, but not to take a speed limit
     self.generation = int(model_bundle.generation) if (model_bundle := get_active_bundle()) else None
     self.source = LongitudinalPlanSource.cruise
     self.e2e_alerts_helper = E2EAlertsHelper()
@@ -82,6 +86,8 @@ class LongitudinalPlannerSP:
     self.scc.update(sm, long_enabled and not self.gateway_missing, long_override, v_ego, a_ego, v_cruise)
 
     released = self.sla.take_released()
+    asks = self.sla.state == AssistState.preActive or self.early_limit.offered > 0.
+    self.driver_goes_on = bool((released >> ButtonType.accelCruise) & 1 or ((released >> ButtonType.resumeCruise) & 1 and not asks))
     self.early_limit.update(self.resolver, self.sla, bool((released >> ButtonType.resumeCruise) & 1))
 
     # Speed Limit Resolver
@@ -194,6 +200,8 @@ class LongitudinalPlannerSP:
     assist.earlyLimit = float(self.early_limit.limit)
     assist.pace = self.limit_pace.pace
     self.camera_limit.publish(speedLimit.camera, self.resolver, self.sla)
+
+    self.junctions.publish(longitudinalPlanSP.junction)
 
     # E2E Alerts
     e2eAlerts = longitudinalPlanSP.e2eAlerts

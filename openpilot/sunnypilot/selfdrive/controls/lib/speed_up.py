@@ -106,13 +106,14 @@ class SpeedUp:
     self.active, self._holds, self._lifted_s = True, holds, 0.
 
   def lift(self, sm, a_model: float, a_cruise: float, a_prev: float, curve_offset: float, source,
-           a_roll: float | None = None) -> float:
-    """The model's acceleration, or a higher one towards the set speed. a_roll: the car may roll freely, with this one"""
+           a_roll: float | None = None, junction: bool = False) -> float:
+    """The model's acceleration, or a higher one towards the set speed. a_roll: the car may roll freely, with this one.
+    junction: the car slows down for one, that counts like the model slowing it down"""
     self._scc_s = self._scc_s + self.dt if source in SCC_SOURCES else 0.
     tight = sm['carState'].vEgo ** 2 * abs(sm['controlsState'].curvature) > LATERAL_ACCEL
     self._since_curve = 0. if self._scc_s >= SCC_S or tight else self._since_curve + self.dt
     waiting = self._since_lead < LEAD_KEEP_S or self._since_curve < CURVE_KEEP_S or curve_offset != 0.
-    slows = self._model_objects(sm, a_model)
+    slows = self._model_objects(sm, a_model) or junction
     ends = self._stops(sm) or self._other_reason(sm)
     self._blocked_s = self._blocked_s + self.dt if ends and not waiting else 0.
     self._over |= self._blocked_s > BLOCKED_S or self._slowed_a_lot(sm['carState'].vEgo, slows, waiting)
