@@ -85,7 +85,7 @@ class Drive:
     for _ in range(5):
       self._card()
     sm = self.sm
-    sm["carState"] = SimpleNamespace(vCruiseCluster=self.card.v_cruise_kph, vEgo=self.v, brakePressed=self.brake, gasPressed=self.gas)
+    sm["carState"] = SimpleNamespace(vCruiseCluster=self.card.v_cruise_kph, vEgo=self.v, aEgo=self.a, brakePressed=self.brake, gasPressed=self.gas)
     sm["carControl"] = SimpleNamespace(enabled=self.enabled, cruiseControl=SimpleNamespace(override=self.gas))
     sm["selfdriveState"] = log.SelfdriveState.new_message(personality=self.personality).as_reader()
     if self.frame % 20 == 0:
@@ -99,7 +99,7 @@ class Drive:
     self.planner.sla.update_buttons(self.buttons.release_toggle)
     self.planner.events_sp.clear()
     a_prev = self.a_cmd
-    v_target, _ = self.planner.update_targets(sm, self.v, self.a, self.card.v_cruise_kph * CV.KPH_TO_MS)
+    v_target, _ = self.planner.update_targets(sm, self.v, self.a_cmd, self.card.v_cruise_kph * CV.KPH_TO_MS)
     self.a_cmd = get_cruise_accel(v_target, self.v, self.a_cmd, a_prev, DT_MDL, min(A_CRUISE_MIN, self.planner.speed_limit_a_min))
     self.a_out = self.a_cmd
     if self.a_model is not None:
@@ -366,9 +366,41 @@ def test_pace_in_parts_of_the_limit():
   def pace(v, target, distance=0.):
     return (lambda p: (p.update(v / 3.6, target / 3.6, distance, False), p.pace)[1])(LimitPace())
 
-  assert [pace(v, 100) for v in (100, 102, 103, 104, 110, 111)] == [Pace.reached] * 3 + [Pace.slowing] * 2 + [Pace.tooFast]
-  assert [pace(v, 50) for v in (51, 53, 56)] == [Pace.reached, Pace.slowing, Pace.tooFast]
+  assert [pace(v, 100) for v in (94, 96, 100, 102.9, 104, 109, 111)] == [Pace.speedingUp] + [Pace.reached] * 3 + [Pace.slowing] * 2 + [Pace.tooFast]
+  assert [pace(v, 30) for v in (27.5, 28.5, 31.5, 32.5)] == [Pace.speedingUp, Pace.reached, Pace.reached, Pace.slowing]  # at least 2 km/h
   assert pace(100, 70, 600.) == Pace.slowing and pace(100, 70, 50.) == Pace.tooFast
+
+
+def follow(p, *speeds, accel=0., seconds=0.05):
+  for v in speeds:
+    sounds = [p.update(v / 3.6, 100 / 3.6, 0., False, accel) for _ in range(round(seconds / DT_MDL))]
+  return p.pace, any(sounds)
+
+
+def test_the_pace_does_not_flicker():
+  p = LimitPace()
+  assert follow(p, 100, 103.5)[0] == Pace.slowing and follow(p, 102.5)[0] == Pace.slowing and follow(p, 101.9)[0] == Pace.reached
+  assert follow(p, 102.9)[0] == Pace.reached and follow(p, 94.5)[0] != Pace.reached and follow(p, 95.5)[0] != Pace.reached
+  assert follow(p, 96.1)[0] == Pace.reached
+
+
+def test_speeding_up_or_held_back():
+  p = LimitPace()
+  assert follow(p, 70, accel=0.6, seconds=1.)[0] == Pace.speedingUp
+  assert follow(p, 80, accel=0., seconds=0.5)[0] == Pace.speedingUp  # only for a moment
+  assert follow(p, 80, accel=0., seconds=4.)[0] == Pace.heldBack
+  assert follow(p, 80, accel=0.15, seconds=5.)[0] == Pace.heldBack
+  assert follow(p, 80, accel=0.6, seconds=2.)[0] == Pace.speedingUp
+  early = LimitPace()
+  for _ in range(200):
+    early.update(70 / 3.6, 100 / 3.6, 150., False, 0., early=True)
+  assert early.pace == Pace.speedingUp  # nothing holds it back, it isn't time yet
+
+
+def test_red_only_on_the_way_down_to_a_new_limit():
+  p = LimitPace()
+  assert follow(p, 100, 115, seconds=1.) == (Pace.slowing, False)  # overtaking or downhill
+  assert follow(LimitPace(), 115, seconds=1.) == (Pace.tooFast, True)
 
 
 def test_no_sound_while_the_driver_acts():

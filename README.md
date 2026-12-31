@@ -56,7 +56,14 @@ It doesn't stop every request to comma: the pairing status, notifications and GP
 ### comma four
 * **All settings:** the settings of the sunnylink app on the device itself, only while the car is off.
 * **Confirming a speed limit:** "confirm with" next to the arrow, together with the speed limit sign. With MQB Stock ACC Buttons "RES" instead of the arrow.
-* **A speed limit in use** is shown with a glow, instead of the texts "Set speed changed" and "Auto adjusting to speed limit". The sound stays. Green: at most 3 % too fast. Yellow: still slowing down. Red, with a sound: brake yourself, the car won't be slow enough at the sign or is still more than 10 % too fast behind it.
+* **The current speed limit** is always shown at the top left, unless the set speed is there or the Speed Limit mode is off. The map's next limit is to the right of it. The glow says what the car does with it, compared to its real speed (speedometers show a few percent more), with at least 2 km/h of room:
+  * Green: 95 to 103 % of the limit.
+  * Blue: slower, and speeding up to it.
+  * White: slower, because of a car ahead, a curve or the driving model.
+  * Yellow: faster.
+  * Red, with a sound: brake yourself. Only on the way down to a new limit, when the car won't be slow enough at the sign or is still more than 10 % too fast behind it.
+  * No glow: the limit doesn't count, because you declined it or chose another speed.
+  * The texts "Set speed changed" and "Auto adjusting to speed limit" are gone, the sound stays.
 * **"RES" on the next speed limit:** RESUME takes it now.
 * **Screen saver:** shows your own logo from `/data/screensaver.png`, if there is one.
 

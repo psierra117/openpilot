@@ -301,6 +301,8 @@ struct LongitudinalPlanSP @0xf35cc4560bbf6ec2 {
       reached @1;
       slowing @2;
       tooFast @3; # the driver should brake
+      speedingUp @4;
+      heldBack @5; # slower than the limit, and not speeding up
     }
 
     enum Source {
