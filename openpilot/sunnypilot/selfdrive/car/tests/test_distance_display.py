@@ -23,7 +23,7 @@ def test_when_it_shows():
   assert seconds(display, 5, engaged=False, available=False, distance=1) == 0
 
 
-@pytest.mark.parametrize("distance, step", [(1, 2), (2, 3), (3, 4)])
+@pytest.mark.parametrize("distance, step", [(0, 1), (1, 1), (2, 3), (3, 5)])
 @pytest.mark.parametrize("show", [True, False])
 def test_the_message(distance, step, show):
   parser = CANParser("vw_mqb", [("ACC_02", 0)], 0)
