@@ -193,6 +193,80 @@ class Plausibility:
     return True
 
 
+class Roadworks:
+  """From a roadworks sign with a limit behind it to the end of its limits, although most of them don't show the symbol.
+  Only for the display and the log, it doesn't change which limit counts."""
+  SIGN = "warning_roadworks"
+  LIMIT_WITHIN_M = 1000.  # after the roadworks sign
+  SAME_PLACE_M = 60.  # the limit on the same post can be reported first
+  NO_LIMIT_M = 5000.  # the end was missed
+  REMEMBER_M = 2000.  # the limit before the roadworks
+  TURN = math.radians(45.)
+
+  def __init__(self):
+    self.active = False
+    self._since_sign = math.inf  # m, inf = there was none
+    self._before = 0  # km/h, the limit before the roadworks. 0: there was none
+    self._last: tuple[int, int] = (0, 0)  # the last limit and the one before it
+    self._driven = math.inf  # m since the last limit
+    self._turned = 0.  # rad since the last limit or roadworks sign
+    self._road = self._sign_road = ""
+
+  def _end(self) -> None:
+    self.active, self._since_sign, self._before = False, math.inf, 0
+
+  def drive(self, step: float, turned: float, road: str) -> str:
+    """Every picture. Returns what to log"""
+    self._since_sign += step
+    self._driven += step
+    self._turned += turned
+    self._road = road or self._road
+    waiting = self._since_sign < math.inf
+    if abs(self._turned) > self.TURN and self._road != self._sign_road and (self.active or waiting):
+      was = self.active
+      self._end()
+      return "roadworks ended: another road" if was else ""
+    if self.active and self._driven > self.NO_LIMIT_M:
+      self._end()
+      return f"roadworks ended: no limit for {self.NO_LIMIT_M / 1e3:.0f} km"
+    if not self.active and self._since_sign > self.LIMIT_WITHIN_M:
+      self._since_sign = math.inf
+    return ""
+
+  def see(self, sign: Sign, map_limit: int, plausible: bool = True) -> str:
+    """A sign the car just passed. Returns what to log"""
+    if sign.kind == self.SIGN:
+      found = f"roadworks sign, {sign.size:.0f}px, {sign.agreement:.0%}"
+      self._turned, self._sign_road = 0., self._road
+      if self.active:
+        return found
+      limit, before = self._last if self._driven < self.SAME_PLACE_M else (0, self._last[0] if self._driven < self.REMEMBER_M else 0)
+      self._since_sign, self._before = 0., max(before, map_limit)
+      started = self._start(limit) if limit else ""
+      return f"{found} | {started}" if started else found
+    if sign.other_lane or sign.conditional or sign.trucks_only or not plausible or sign.kind not in ("limit", "end"):
+      return ""
+
+    if sign.kind == "end":
+      was, self._last = self.active, (0, 0)
+      self._end()
+      return "roadworks ended: end sign" if was else ""
+    self._last, self._driven = (sign.limit, self._last[0]), 0.
+    self._turned, self._sign_road = 0., self._road
+    if self.active:
+      if self._before and sign.limit >= self._before:
+        self._end()
+        return f"roadworks ended: {sign.limit} as before"
+      return ""
+    return self._start(sign.limit) if self._since_sign <= self.LIMIT_WITHIN_M else ""
+
+  def _start(self, limit: int) -> str:
+    if self._before and limit >= self._before:
+      return f"roadworks not started: {limit}, before {self._before}"
+    self.active = True
+    return f"roadworks started: {limit}, before {self._before or '-'}"
+
+
 class SignTracker:
   MIN_SEEN = 3
   MIN_AGREEMENT = 0.70

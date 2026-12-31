@@ -331,3 +331,23 @@ def test_another_limit_from_the_camera(mocker, tsr, state, read, ahead, expected
   assert [(c.args[1], c.args[3], c.args[4] > 0.5) for c in draw.call_args_list] == expected
   x = [c.args[0].x for c in draw.call_args_list]
   assert all(b - a == pytest.approx(2 * sign_module.RADIUS + sign_module.NEXT_GAP) for a, b in pairwise(x))
+
+
+@pytest.mark.parametrize("roadworks,camera,picture_age,expected", [(True, True, 0., True), (False, True, 0., False), (True, False, 0., False),
+                                                                   (True, True, 3., False)])
+def test_roadworks_at_the_cameras_limit(mocker, roadworks, camera, picture_age, expected):
+  mocker.patch.object(sign_module.gui_app, "font", return_value=None)
+  mocker.patch.object(sign_module, "measure_text_cached", return_value=SimpleNamespace(x=10, y=10))
+  for name in ("draw_circle_v", "draw_text_ex"):
+    mocker.patch.object(sign_module.rl, name)
+  mocker.patch.object(sign_module.time, "monotonic", return_value=100.)
+  sm = taken_messages(sign_module.State.active, 80 / 3.6, source=sign_module.Source.car if camera else sign_module.Source.map)
+  mocker.patch.object(sign_module, "ui_state", SimpleNamespace(is_metric=True, show_next_speed_limit=False, sm=sm, tsr_mode=2, speed_limit_mode=3))
+  sign = sign_module.SpeedLimitAheadSign()
+  sign._taken.update(sm)
+  sign._last_picture = 100. - picture_age
+  sign._camera.receive(json.dumps({"roadworks": roadworks, "signs": []}).encode(), 100.)
+  draw = mocker.patch.object(sign, "_draw_roadworks", wraps=sign._draw_roadworks)
+  for _ in range(30):
+    sign.render(sign_module.rl.Rectangle(60, 0, 476, 240), False, mocker.Mock())
+  assert not sign._broken and draw.called == expected

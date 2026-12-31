@@ -9,7 +9,7 @@ from openpilot.cereal import messaging
 from openpilot.common.params import Params
 from openpilot.sunnypilot import tsr
 from openpilot.sunnypilot.tsr import Mode, compiler, networks, tsrd
-from openpilot.sunnypilot.tsr.rules import CHARACTERS, CLASSES, SUPPLEMENTARY, Detection, Plausibility, Sign, SignTracker
+from openpilot.sunnypilot.tsr.rules import CHARACTERS, CLASSES, SUPPLEMENTARY, Detection, Plausibility, Roadworks, Sign, SignTracker
 from openpilot.sunnypilot.tsr.sign_log import SignLog
 from openpilot.sunnypilot.tsr.tsrd import UNREADABLE_LENGTH_M, to_message
 from openpilot.sunnypilot.tsr.vision import HEIGHT, STRIDE, WIDTH, Frame, find_signs, read_length, read_signs, to_meters
@@ -306,3 +306,55 @@ def test_length_and_plausibility_are_in_the_message():
   assert msg["has_length"] and msg["implausible"] and msg["length"] == UNREADABLE_LENGTH_M
   msg = to_message(limit_sign(80), 1)
   assert not msg["has_length"] and not msg["implausible"]
+
+
+def roadworks_after(*steps, road="A 1", map_limit=120):
+  """steps: a limit, "sign", "end", metres as a float, or (radians, road)"""
+  r, log = Roadworks(), []
+  r.drive(0., 0., road)
+  for step in steps:
+    if isinstance(step, float):
+      log += [r.drive(10., 0., road) for _ in range(round(step / 10.))]
+    elif isinstance(step, tuple):
+      log.append(r.drive(0., *step))
+    else:
+      signs = {"sign": Sign(0., Roadworks.SIGN, 0, 0.9, 40.), "end": limit_sign(0, "end")}
+      log.append(r.see(step if isinstance(step, Sign) else signs.get(step) or limit_sign(step), map_limit))
+  return r.active, [line for line in log if line]
+
+
+@pytest.mark.parametrize("steps,active,last", [
+  (("sign", 400., 100, 300., 80, 4000., 60), True, "started: 100, before 120"),  # steps down, without the symbol
+  (("sign", 1100., 80), False, "sign, 40px, 90%"),  # too far away
+  ((80, 3000., 80), False, None),  # no roadworks sign
+  ((80, 10., "sign"), True, "started: 80, before 120"),  # on one post, the limit comes first
+  ((100, 500., "sign", 200., 80, 1000., 100), True, "started: 80, before 120"),  # the map knows the 120
+  (("sign", 200., 80, 1000., 120), False, "ended: 120 as before"),
+  (("sign", 200., 80, 1000., "end"), False, "ended: end sign"),
+  (("sign", 200., 80, 5100.), False, "ended: no limit for 5 km"),
+  (("sign", 200., 80, 3000., 80, 3000.), True, "started: 80, before 120"),  # repeated
+  (("sign", 200., 80, (1., "Side road")), False, "ended: another road"),
+  (("sign", 200., 80, (1., "A 1")), True, "started: 80, before 120"),  # only a bend
+  (("sign", 200., 80, (0., "A 2")), True, "started: 80, before 120"),
+  (("sign", 200., 120), False, "not started: 120, before 120"),
+  (("sign", 200., limit_sign(80, supplementary=("wet",))), False, "sign, 40px, 90%"),
+  (("sign", 200., limit_sign(60, trucks_only=True), limit_sign(40, other_lane=True)), False, "sign, 40px, 90%"),
+])
+def test_roadworks(steps, active, last):
+  state, log = roadworks_after(*steps)
+  assert state == active and (log[-1].endswith(last) if last else not log)
+
+
+def test_roadworks_where_no_limit_is_known():
+  assert roadworks_after("sign", 200., 80, 1000., 100, map_limit=0)[0]  # a higher one isn't the end, nobody knows what was before
+  assert not roadworks_after("sign", 200., 80, 1000., "end", map_limit=0)[0]
+
+
+def test_roadworks_from_pictures_to_the_message(tmp_path):
+  sign, = drive_past(("warning_roadworks", 3., {}))
+  roadworks, reporter = Roadworks(), tsrd.Reporter(SignLog(tmp_path))
+  assert roadworks.see(sign, 100).startswith("roadworks sign, ")
+  reporter.add(sign, 100., "route--3, 12", 100, 100)
+  assert json.loads(reporter.message(100., 60., roadworks.active)) == {"v": 1, "ms": 60, "roadworks": False, "signs": []}  # not a limit
+  roadworks.see(limit_sign(60), 100)
+  assert json.loads(reporter.message(100., 60., roadworks.active))["roadworks"]

@@ -7,9 +7,9 @@ The map's next limit and the distance to it are to the right, with ShowNextSpeed
 While Speed Limit Assist asks to confirm a limit, only that one is shown, with the distance if it's still ahead.
 With TrafficSignRecognition: also each limit the camera reads, until it ends or for a certain distance. It's beside the limit
 in use if that is another one. A clock: only at times, a drop: when wet, an arrow with m: for a certain distance, a question
-mark: the supplementary sign wasn't clear. A small eye or map at the sign says where a limit comes from. An eye below the
-sign, or in its place, says that it's looking for signs: white if it only shows them, green if they are offered to Speed
-Limit Assist.
+mark: the supplementary sign wasn't clear. A small eye or map at the sign says where a limit comes from. A roadworks sign:
+the camera's limit belongs to roadworks. An eye below the sign, or in its place, says that it's looking for signs: white if
+it only shows them, green if they are offered to Speed Limit Assist.
 """
 import json
 import math
@@ -119,6 +119,7 @@ class CameraSigns:
   """The limits Traffic Sign Recognition read. Each stays until another sign, its end, or the driven distance"""
   def __init__(self):
     self.signs: dict[int, dict] = {}
+    self.roadworks = False
     self._waiting: list[dict] = []
     self._shown: dict | None = None
     self._second: dict | None = None  # below the shown one, only valid at times
@@ -128,7 +129,9 @@ class CameraSigns:
     self._last_id = 0
 
   def receive(self, raw: bytes, now: float) -> None:
-    for sign in json.loads(raw).get("signs", []):
+    message = json.loads(raw)
+    self.roadworks = message.get("roadworks", False)
+    for sign in message.get("signs", []):
       if sign["id"] <= self._last_id:
         continue
       self._last_id = sign["id"]
@@ -341,6 +344,8 @@ class SpeedLimitAheadSign:
     text = measure_text_cached(self._font, limit, size)
     rl.draw_text_ex(self._font, limit, rl.Vector2(center.x - text.x / 2, center.y - text.y / 2), size, 0, rl.Color(0, 0, 0, opacity))
     self._draw_source(rl.Vector2(center.x - RADIUS * 0.82, center.y - RADIUS * 0.96), from_camera, opacity)
+    if from_camera and self._camera.roadworks and time.monotonic() - self._last_picture < EYE_TIMEOUT_S:
+      self._draw_roadworks(rl.Vector2(center.x - RADIUS * 0.68, center.y + RADIUS * 0.86), opacity)
 
   def _draw_res(self, center: rl.Vector2, alpha: float) -> None:
     """RESUME takes this limit now"""
@@ -364,6 +369,20 @@ class SpeedLimitAheadSign:
         left, fold = x - 13 + 9 * i, 2. if i % 2 else -2.
         panel = [rl.Vector2(left, y - 9 - fold), rl.Vector2(left, y + 9 - fold), rl.Vector2(left + 7.5, y + 9 + fold), rl.Vector2(left + 7.5, y - 9 + fold)]
         rl.draw_triangle_fan(panel, len(panel), color)
+
+  def _draw_roadworks(self, center: rl.Vector2, opacity: int) -> None:
+    def triangle(x: float, y: float, top: float, bottom: float, side: float, color: rl.Color) -> None:
+      x, y = center.x + x, center.y + y
+      points = [rl.Vector2(x, y - top), rl.Vector2(x - side, y + bottom), rl.Vector2(x + side, y + bottom)]
+      rl.draw_triangle_fan(points, len(points), color)
+
+    black, white = rl.Color(0, 0, 0, opacity), rl.Color(255, 255, 255, opacity)
+    for size, color in ((24., white), (21.5, rl.Color(*RED, opacity)), (15., white)):
+      triangle(0., 0., size, size * 0.62, size * 0.92, color)
+    rl.draw_circle_v(rl.Vector2(center.x - 0.5, center.y - 5.5), 2.3, black)  # head, then back, legs, arm, shovel, and the heap
+    for x1, y1, x2, y2, width in ((-1, -3, -3, 3, 3.), (-3, 3, -6, 8, 2.2), (-3, 3, 0, 8, 2.2), (-1, -2, 3, 2, 2.), (0, -1, 6, 6, 1.4)):
+      rl.draw_line_ex(rl.Vector2(center.x + x1, center.y + y1), rl.Vector2(center.x + x2, center.y + y2), width, black)
+    triangle(6., 3.5, 0., 5.2, 3.5, black)
 
   def _draw_eye(self, rect: rl.Rectangle, free: bool, below: bool) -> None:
     """Traffic Sign Recognition is running: not only turned on, pictures are being looked at. Smaller below a sign"""

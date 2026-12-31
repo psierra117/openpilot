@@ -85,6 +85,7 @@ TSR reads German speed limit signs with the road camera, five times a second. **
 * **An eye at the top left** says that TSR is running and looking at pictures: white in Show Only, green in Assist if Speed Limit Assist is set to Assist too. Below a speed limit it's smaller. It disappears 2 seconds after the last picture, and while the set speed is shown there.
 * **Where a limit comes from:** a small white eye at the sign for the camera, a small white map for the map.
 * **Small symbols on the sign:** a clock for limits at certain times or days, a drop for limits when wet, an arrow with "m" for a certain distance, a question mark if the supplementary sign wasn't clear. TSR doesn't check the time or the weather, you decide.
+* **A small roadworks sign** at the camera's limits: they belong to roadworks. That starts with a limit within 1 km after a roadworks sign, and ends with an end sign, a limit as high as before, on another road, or after 5 km without a limit. It's only for the display and the log, limits don't last longer because of it.
 * **How long a sign stays:** until another sign, its end, or another road, for at most 1200 m on motorways, 800 m on country roads and 300 m with limits up to 50 km/h. That's more than the measured distance between repeated signs, on motorways enough for one missed sign. If another limit is in use, that one stays on the left and the camera's is beside it.
 * **Too large a step is ignored:** limits go down in steps, so a limit at least 60 km/h below the last one isn't shown or offered while the car is still more than 40 km/h faster than that. The log says "implausible".
 * **Two limits on one post** are offered one after the other. **"For 800 m"** ends after that distance. Limits that are surely for trucks only are ignored.
@@ -92,7 +93,7 @@ TSR reads German speed limit signs with the road camera, five times a second. **
 * **Town signs** don't set a limit, the map does that.
 * **Speed Limit Source:** the camera counts as "Car State". "Combined" uses the lower one of camera and map. "Map Data Priority" only uses the camera where the map has no limit. "Map Data Only" never uses it.
 * **If in doubt it reports nothing.** It will miss signs and it can misread them. You are responsible for the speed.
-* **Log:** `/data/tsr/log`, text files with 20 MB in total. Each line has the time (UTC), the video segment and frame, the limits of camera and map, the set speed and what you did. No position, and TSR itself uploads nothing. The recognized signs are also part of the normal driving log.
+* **Log:** `/data/tsr/log`, text files with 20 MB in total. Each line has the time (UTC), the video segment and frame, the limits of camera and map, the set speed and what you did. Roadworks signs, and where roadworks started and ended, are in it too. No position, and TSR itself uploads nothing. The recognized signs are also part of the normal driving log.
 * **Load:** the networks run on the GPU with the lowest priority, behind the driving model. If TSR fails, Speed Limit Assist goes on with the map.
 
 #### Network files

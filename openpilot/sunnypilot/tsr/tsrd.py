@@ -17,14 +17,14 @@ from openpilot.common.constants import CV
 from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
 from openpilot.sunnypilot.tsr import SERVICE, get_mode
-from openpilot.sunnypilot.tsr.rules import NO_SPEED, Plausibility, Sign, SignTracker
+from openpilot.sunnypilot.tsr.rules import NO_SPEED, Plausibility, Roadworks, Sign, SignTracker
 from openpilot.sunnypilot.tsr.sign_log import SignLog
 from openpilot.sunnypilot.tsr.vision import HEIGHT, WIDTH, Frame, read_signs
 
 HZ = 5.
 MAX_ERRORS = 3
 VIDEO = "qNarrowRoadEncodeData"  # segment and frame of the recorded video. The "EncodeIdx" services are only in the log, never sent
-SUBSCRIBED = ["carState", "liveMapDataSP", "longitudinalPlanSP", VIDEO]
+SUBSCRIBED = ["carState", "controlsState", "liveMapDataSP", "longitudinalPlanSP", VIDEO]
 SEND_S = 15.  # a sign stays in the message this long, the receivers tell them apart by the id
 REACTION_TIMEOUT_S = 600.
 UNREADABLE_LENGTH_M = 300  # "for the next ? m" below a low limit
@@ -53,6 +53,8 @@ def log_extras(sign: Sign) -> list[str]:
     if kind in sign.supplementary:
       extras.append(f"{kind}_{sign.length or 'unknown'}{'m' if sign.length else ''}")
   extras += [name for name, value in (("second_sign", sign.second), ("other_lane", sign.other_lane)) if value]
+  if sign.mostly == Roadworks.SIGN:
+    extras.append("roadworks_sign")  # not recognized surely
   return extras + [f"{sign.size:.0f}px", f"{sign.agreement:.0%}"] + ([sign.reason] if sign.reason else [])
 
 
@@ -115,9 +117,9 @@ class Reporter:
     for sign_id in [k for k, entry in self.open.items() if now - entry[-1] > REACTION_TIMEOUT_S]:
       self._write(self.open.pop(sign_id), "no_reaction")
 
-  def message(self, now: float, ms: float) -> bytes:
+  def message(self, now: float, ms: float, roadworks: bool = False) -> bytes:
     self.recent = [s for s in self.recent if now - s["id"] / 1e3 < SEND_S]
-    return json.dumps({"v": 1, "ms": round(ms), "signs": self.recent}).encode()
+    return json.dumps({"v": 1, "ms": round(ms), "roadworks": roadworks, "signs": self.recent}).encode()
 
   def close(self) -> None:
     for entry in self.open.values():
@@ -132,7 +134,7 @@ def recognize(params: Params, log: SignLog) -> None:
   start = time.monotonic()
   setup_tinygrad()
   networks = Networks()
-  tracker, plausibility, reporter, places = SignTracker(), Plausibility(), Reporter(log), Places()
+  tracker, plausibility, roadworks, reporter, places = SignTracker(), Plausibility(), Roadworks(), Reporter(log), Places()
   pm = messaging.PubMaster([SERVICE])
   sm = messaging.SubMaster(SUBSCRIBED)
   camera = VisionIpcClient("camerad", VisionStreamType.VISION_STREAM_NARROW_ROAD, True)  # only the newest picture
@@ -170,15 +172,20 @@ def recognize(params: Params, log: SignLog) -> None:
       map_data = sm["liveMapDataSP"]
       map_limit = round(map_data.speedLimit * CV.MS_TO_KPH) if sm.alive["liveMapDataSP"] and sm.valid["liveMapDataSP"] and map_data.speedLimitValid else 0
       set_speed = round(min(sm["carState"].vCruiseCluster, 255.))
-      plausibility.drive((v or 0.) * min(t - last_t, 1.))
+      step = (v or 0.) * min(t - last_t, 1.)
       last_t = t
+      plausibility.drive(step)
+      if event := roadworks.drive(step, sm["controlsState"].curvature * step, map_data.roadName if sm.alive["liveMapDataSP"] else ""):
+        log.message(f"{places.at(t)} | {event}")
       for sign in tracker.update(detections, t, v):
-        reporter.add(sign, t, places.at(sign.t), map_limit, 0 if set_speed == 255 else set_speed,
-                     plausibility.check(sign, map_limit, (v or 0.) * CV.MS_TO_KPH))
+        plausible = plausibility.check(sign, map_limit, (v or 0.) * CV.MS_TO_KPH)
+        reporter.add(sign, t, places.at(sign.t), map_limit, 0 if set_speed == 255 else set_speed, plausible)
+        if event := roadworks.see(sign, map_limit, plausible):
+          log.message(f"{places.at(sign.t)} | {event}")
       reporter.react([(r.id, r.reaction) for r in sm["longitudinalPlanSP"].speedLimit.camera.reactions], t)
 
       msg = messaging.new_message(None, valid=True)
-      setattr(msg, SERVICE, reporter.message(t, ms))
+      setattr(msg, SERVICE, reporter.message(t, ms, roadworks.active))
       pm.send(SERVICE, msg)
 
       took = time.monotonic() - t
