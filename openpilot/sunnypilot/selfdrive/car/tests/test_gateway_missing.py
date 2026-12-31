@@ -1,11 +1,14 @@
 import pytest
 
+from opendbc.car import structs
+from opendbc.car.structs import car
 from opendbc.car.volkswagen.interface import CarInterface
 from opendbc.car.volkswagen.values import CAR
 from openpilot.cereal import custom
 from openpilot.common.params import Params
 from openpilot.sunnypilot.selfdrive.car.interfaces import _cleanup_unsupported_params
 from openpilot.sunnypilot.selfdrive.car.mqb import gateway_missing
+from openpilot.sunnypilot.selfdrive.controls.lib.longitudinal_planner import LongitudinalPlannerSP
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.common import Mode
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.speed_limit_assist import SpeedLimitAssist
 
@@ -74,3 +77,11 @@ def test_other_brands_and_meb():
   CP.brand = "toyota"
   assert not gateway_missing(CP)
   assert not gateway_missing(get_cp({}, candidate=CAR.VOLKSWAGEN_ID4_MK1))
+
+
+@pytest.mark.parametrize("pcm_cruise_speed,switched_off", [(True, True), (False, False)])
+def test_smart_cruise_control_with_button_management(pcm_cruise_speed, switched_off):
+  """Intelligent Cruise Button Management applies its speed without openpilot longitudinal"""
+  CP = car.CarParams(brand="volkswagen", networkLocation=car.CarParams.NetworkLocation.fwdCamera)
+  planner = LongitudinalPlannerSP(CP, structs.CarParamsSP(pcmCruiseSpeed=pcm_cruise_speed), None)
+  assert planner.gateway_missing == switched_off

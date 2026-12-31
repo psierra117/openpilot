@@ -3,9 +3,13 @@
 The driving model doesn't know the set speed. After a higher speed limit or +/RESUME it mostly goes on at about the old speed,
 and the lowest acceleration wins. Here its mild holding back is lifted, up to a steady acceleration that depends on the driving
 personality. Not while it has a reason: a car ahead, a curve, a planned stop, real slowing down, or the turn signal. Then the
-model decides at once. After a curve or a car ahead it goes on, after BLOCKED_S of another reason it's over. The set speed,
-a lower one, the brake pedal and turning cruise off end it too. After the gas pedal it goes on, or starts, if the car is still
-below the set speed.
+model decides at once, and it goes on when the reason is gone. But not after a stop or a turn, or when the model has slowed the
+car down a lot, for example for a village: then it's over until the driver asks for more. The set speed, the brake pedal and
+turning cruise off end it too, a lower set speed only when the car is about there. After the gas pedal it goes on, or starts,
+if the car is still below the set speed.
+
+It also starts when the car falls a little behind the set speed for no reason, and then holds that speed. Not when a car ahead, a
+curve or the model has slowed it down by more than SLOWED: the road may be a slower one now, so the driver has to ask.
 """
 import numpy as np
 
@@ -21,8 +25,12 @@ SCC_SOURCES = (LongitudinalPlanSource.sccVision, LongitudinalPlanSource.sccMap)
 
 JERK = {Personality.relaxed: 0.6, Personality.standard: 0.6, Personality.aggressive: 1.0}  # m/s^3
 START, END = 0.8, 0.3  # m/s below the set speed
+FELL, FELL_S = 5 * CV.KPH_TO_MS, 1.  # this much below it, without a reason for this long: starts by itself
+FELL_MAX = 25 * CV.KPH_TO_MS  # but not further below
 MIN_SPEED = 5.5  # m/s, pulling away is left to the model
-BLOCKED_S = 5.
+BLOCKED_S = 5.  # a planned stop, a turn or walking speed
+SLOWED = 3.  # m/s, the model took off this much: it means it
+SLOWED_KEEP_S = 1.  # still the same slowing down after a break this short
 LEAD_KEEP_S = 3.  # since a car ahead was last seen
 SCC_S = 0.3  # Smart Cruise Control is the source for this long: a curve. Shorter it flickers, and its speed counts anyway
 LATERAL_ACCEL = 2.0  # m/s^2, a tight curve or a roundabout, also when nothing slows the car for it
@@ -50,6 +58,12 @@ class SpeedUp:
     self._since_curve = CURVE_KEEP_S
     self._slowing = 0.
     self._objects = False
+    self._over = False  # until the driver asks for more
+    self._holds = False  # it fell behind: goes on at the set speed
+    self._free_s = 0.  # without a reason to hold back
+    self._v_before, self._since_objects = 0., SLOWED_KEEP_S
+    self._v_reason = 0.  # the highest speed since there was a reason to hold back
+    self._lost = False  # it took off more than SLOWED: no start by itself
 
   def _end(self, why: str) -> None:
     if self.active:
@@ -61,7 +75,7 @@ class SpeedUp:
     radar = sm['radarState']
     self._since_lead = 0. if radar.leadOne.present or radar.leadTwo.present else self._since_lead + self.dt
     raised = engaged and (set_speed > self._set_speed + 0.1 or not self._engaged)
-    lowered = set_speed < self._set_speed - 0.1
+    lowered = set_speed < self._set_speed - 0.1 and set_speed - v_ego < START
     self._engaged, self._set_speed = engaged, set_speed
     self._raised = engaged and not lowered and not brake and (raised or sm['carState'].gasPressed or self._raised)
 
@@ -69,36 +83,80 @@ class SpeedUp:
       self._end("driver")
     elif lowered:
       self._end("lowered")
-    elif set_speed - v_ego < END:
+      self._over = self._lost = False  # a new speed from the driver
+    elif set_speed - v_ego < END and not self._holds:
       self._end("reached")
-    elif self._blocked_s > BLOCKED_S:
+    elif self._over and not self._raised:
       self._end("blocked")
+    elif self._holds and (self._lost or set_speed - v_ego > FELL_MAX):
+      self._end("too slow")
 
     if self._raised and not pedal:
-      self._raised = False
+      self._raised = self._over = self._holds = self._lost = False
+      self._blocked_s = self._v_before = self._v_reason = 0.
       if set_speed - v_ego > START and not self.active:
-        self.active, self._lifted_s = True, 0.
-    if not self.active or raised:
-      self._blocked_s = 0.
+        self._start()
+    elif not (self.active or self._over or self._lost or pedal or brake) and engaged and self._free_s > FELL_S and FELL < set_speed - v_ego < FELL_MAX:
+      self._start(holds=True)
+    if not engaged:
+      self._over = self._lost = False
+      self._blocked_s = self._v_before = self._v_reason = 0.
 
-  def lift(self, sm, a_model: float, a_cruise: float, a_prev: float, curve_offset: float, source) -> float:
-    """The model's acceleration, or a higher one towards the set speed"""
+  def _start(self, holds: bool = False) -> None:
+    self.active, self._holds, self._lifted_s = True, holds, 0.
+
+  def lift(self, sm, a_model: float, a_cruise: float, a_prev: float, curve_offset: float, source,
+           a_roll: float | None = None) -> float:
+    """The model's acceleration, or a higher one towards the set speed. a_roll: the car may roll freely, with this one"""
     self._scc_s = self._scc_s + self.dt if source in SCC_SOURCES else 0.
     tight = sm['carState'].vEgo ** 2 * abs(sm['controlsState'].curvature) > LATERAL_ACCEL
     self._since_curve = 0. if self._scc_s >= SCC_S or tight else self._since_curve + self.dt
     waiting = self._since_lead < LEAD_KEEP_S or self._since_curve < CURVE_KEEP_S or curve_offset != 0.
-    objects = self._model_objects(sm, a_model) or self._other_reason(sm)
-    if not self.active:
-      return a_model
-    self._blocked_s = self._blocked_s + self.dt if objects and not waiting else 0.
-    if objects or waiting:
+    slows = self._model_objects(sm, a_model)
+    ends = self._stops(sm) or self._other_reason(sm)
+    self._blocked_s = self._blocked_s + self.dt if ends and not waiting else 0.
+    self._over |= self._blocked_s > BLOCKED_S or self._slowed_a_lot(sm['carState'].vEgo, slows, waiting)
+    self._free_s = 0. if slows or ends or waiting else self._free_s + self.dt
+    self._update_lost(sm['carState'].vEgo)
+    if slows or ends or waiting:
       return a_model
     personality = personality_index(sm['selfdriveState'].personality)
-    a = min(RAISE_ACCEL[personality], a_cruise)
+    if self.active and not self._over:
+      a = min(RAISE_ACCEL[personality], a_cruise)
+    elif a_roll is not None and self._free_s > FELL_S:
+      a = min(a_roll, a_cruise)
+    else:
+      return a_model
     if a <= a_model:
       return a_model
     self._lifted_s += self.dt
     return float(min(a, max(a_model, a_prev + JERK[personality] * self.dt)))  # comes gradually, goes at once
+
+  def _update_lost(self, v_ego: float) -> None:
+    """For any reason, but only below the set speed: slowing down to a lower one is what the driver wants"""
+    v = min(v_ego, self._set_speed)
+    if self._free_s == 0.:
+      self._v_reason = max(min(self._v_reason, self._set_speed), v)
+    self._lost |= v < min(self._v_reason, self._set_speed) - SLOWED
+    if self._free_s > SLOWED_KEEP_S:
+      self._v_reason = 0.
+    if self._set_speed - v_ego < START:
+      self._lost = False
+
+  def _slowed_a_lot(self, v_ego: float, slows: bool, waiting: bool) -> bool:
+    """The model itself slowed the car down, not for a curve or a car ahead"""
+    self._since_objects = 0. if slows else self._since_objects + self.dt
+    if waiting or self._since_objects > SLOWED_KEEP_S:
+      self._v_before = 0.
+    elif slows:
+      self._v_before = max(self._v_before, v_ego)
+    self._v_before = min(self._v_before, self._set_speed)  # not down to a lower set speed
+    return v_ego < self._v_before - SLOWED
+
+  @staticmethod
+  def _stops(sm) -> bool:
+    v = np.asarray(sm['modelV2'].velocity.x)
+    return bool(sm['modelV2'].action.shouldStop or (v.size and v.min() < STOP_V))
 
   def _other_reason(self, sm) -> bool:
     CS = sm['carState']

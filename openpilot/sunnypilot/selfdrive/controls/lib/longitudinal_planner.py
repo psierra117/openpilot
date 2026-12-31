@@ -55,7 +55,7 @@ class LongitudinalPlannerSP:
     self.source = LongitudinalPlanSource.cruise
     self.e2e_alerts_helper = E2EAlertsHelper()
     self.openpilot_longitudinal = CP.openpilotLongitudinalControl
-    self.gateway_missing = gateway_missing(CP)
+    self.gateway_missing = gateway_missing(CP) and CP_SP.pcmCruiseSpeed  # not with Intelligent Cruise Button Management
 
     self.output_v_target = 0.
     self.output_a_target = 0.

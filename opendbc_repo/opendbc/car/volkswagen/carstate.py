@@ -25,6 +25,9 @@ class CarState(CarStateBase):
     self.curvature_meas = 0.
     self.is_metric = False
     self.selector_gear = GearShifter.unknown
+    self.coasting_allowed = False
+    self.rolls_freely = False
+    self.roll_offset = 0.  # from the car controller
 
   def update_button_enable(self, buttonEvents: list[structs.CarState.ButtonEvent]):
     if not self.CP.pcmCruise:
@@ -75,6 +78,10 @@ class CarState(CarStateBase):
       else:
         ret.gearShifter = GearShifter.drive
     else:
+      self.rolls_freely = bool(pt_cp.ts_nanos["Getriebe_11"]["GE_Status_Kraftschluss"] and pt_cp.vl["Getriebe_11"]["GE_Status_Kraftschluss"] == 0 and
+                               pt_cp.vl["TSK_06"]["TSK_Radbremsmom"] == 0)  # clutch open, and cruise doesn't brake
+      ret_sp.rollOffset = self.roll_offset
+      self.coasting_allowed = ret_sp.coastingAllowed = bool(pt_cp.vl["Motor_14"]["MO_Freigabe_Segeln"])
       ret.gearShifter = self.parse_mqb_gear(pt_cp.vl["Gateway_73"]["GE_Fahrstufe"], alt_cp.vl["Getriebe_06"]["GE_Ist_Fahrstufe"])
 
     if self.CP.flags & VolkswagenFlags.KOMBI_PRESENT:
@@ -439,7 +446,8 @@ class CarState(CarStateBase):
 
     if not CP.flags & VolkswagenFlags.MLB:
       pt_messages += [
-        ("Blinkmodi_02", 1)  # From J519 BCM (sent at 1Hz when no lights active, 50Hz when active)
+        ("Blinkmodi_02", 1),  # From J519 BCM (sent at 1Hz when no lights active, 50Hz when active)
+        ("Getriebe_11", float("nan")),  # Clutch state, optional: only with an automatic transmission
       ]
       alt_messages += [
         ("Getriebe_06", float("nan")),  # Gear selector position, optional: only on the powertrain CAN at the gateway

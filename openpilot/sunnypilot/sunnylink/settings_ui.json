@@ -216,7 +216,7 @@
                 {
                   "key": "MqbManualGearPausesSteering",
                   "widget": "toggle",
-                  "title": "Steer Yourself in the Manual Gate",
+                  "title": "Steer Yourself in the Manual Gate (Experimental)",
                   "description": "Moving the gear selector to the manual gate turns the steering off, also while cruise is on. Back in E, D or S it comes on again if it was on before. The shift paddles don't change anything.",
                   "visibility": [
                     {
@@ -643,7 +643,7 @@
             {
               "key": "VagStalkBehavior",
               "widget": "toggle",
-              "title": "MQB Stock ACC Buttons",
+              "title": "MQB Stock ACC Buttons (Experimental)",
               "description": "Makes the ACC buttons work like the original ACC, on the cruise stalk or the steering wheel. +/- changes the speed in large steps, also while cruise is off to preselect a speed. RESUME turns cruise on with that speed, then adds a small step. SET turns cruise on with the current speed, then takes off a small step. While Speed Limit Assist asks about a limit, only RESUME takes it, higher or lower. +, - and SET change the speed instead and decline it. + and then - within 2 seconds brakes firmer down to the set speed. How firmly - brakes and how fast a higher set speed is reached on a clear road depends on the driving personality. Steps are 1 and 10, or your Custom ACC Speed Intervals (short press is the small step, long press the large one).",
               "visibility": [
                 {
@@ -663,7 +663,7 @@
             {
               "key": "MqbSeparateDistanceButtons",
               "widget": "toggle",
-              "title": "Separate Distance +/- Buttons",
+              "title": "Separate Distance +/- Buttons (Experimental)",
               "description": "Turn this on if your car has two distance buttons, + and -, like the cruise stalk. + follows further back (towards Relaxed), - closer (towards Aggressive). When off, any distance button cycles through the driving personalities, for cars with a single button.",
               "visibility": [
                 {
@@ -688,7 +688,7 @@
             {
               "key": "MqbPersonalityFromGear",
               "widget": "toggle",
-              "title": "Driving Personality from Gear Selector",
+              "title": "Driving Personality from Gear Selector (Experimental)",
               "description": "E drives Relaxed, D Standard and S Aggressive. In the manual gate the last one stays. The distance buttons then only change the following distance (1.25, 1.45 or 1.75 s), which is kept when the gear selector's program changes.",
               "visibility": [
                 {
@@ -698,6 +698,29 @@
                 }
               ],
               "enablement": [
+                {
+                  "type": "capability",
+                  "field": "has_longitudinal_control",
+                  "equals": true
+                }
+              ]
+            },
+            {
+              "key": "MqbEcoCoasting",
+              "widget": "toggle",
+              "title": "Coast in E (Experimental)",
+              "description": "With cruise on, the gearbox may open the clutch in E while the car gets as fast by rolling as cruise wants, as it does without cruise. Downhill it may get up to 3 % faster than the set speed, then it brakes back to it once and holds it for the rest of the hill. Whether it coasts is up to the car. It doesn't while the particle filter is regenerated.",
+              "visibility": [
+                {
+                  "type": "capability",
+                  "field": "volkswagen_mqb",
+                  "equals": true
+                }
+              ],
+              "enablement": [
+                {
+                  "type": "offroad_only"
+                },
                 {
                   "type": "capability",
                   "field": "has_longitudinal_control",
@@ -1000,7 +1023,7 @@
                 {
                   "key": "SpeedLimitAssistPredictive",
                   "widget": "toggle",
-                  "title": "Predictive Speed Limits",
+                  "title": "Predictive Speed Limits (Experimental)",
                   "description": "Speed Limit Assist acts before the sign instead of behind it, using map data. It still asks for confirmation like before. Aggressive brakes later and firmer, Relaxed starts early and coasts. With MQB Stock ACC Buttons, RESUME takes a limit up to 10 seconds before that, with gentle braking to a lower one. Higher limits come 2 to 2.5 seconds before the sign. Wrong map data can cause unexpected braking, the gas pedal always overrides it.",
                   "visibility": [
                     {
@@ -1050,7 +1073,7 @@
                 {
                   "key": "TrafficSignRecognition",
                   "widget": "multiple_button",
-                  "title": "Traffic Sign Recognition",
+                  "title": "Traffic Sign Recognition (Experimental)",
                   "description": "Reads speed limit signs with the camera, comma four only. Show Only displays them. Assist also offers them to Speed Limit Assist and you confirm each one, Speed Limit Source has to use Car State. Needs your own network files in /data/tsr/models, see the README.",
                   "options": [
                     {
@@ -1695,7 +1718,7 @@
             {
               "key": "StandstillBrakeAlert",
               "widget": "toggle",
-              "title": "Standstill Brake Alert",
+              "title": "Standstill Brake Alert (Experimental)",
               "description": "Turn this on if your car shows an ACC error while standing behind another car. A chime and an on-screen alert ask you to press the brake while sunnypilot stops the car, and it can only be resumed once the car rolls or you press the gas. This affects ACC with Follow to Stop, which can't hold the car at a standstill. The alert doesn't hold the car either. On PQ platform cars this is still to be tested.",
               "visibility": [
                 {

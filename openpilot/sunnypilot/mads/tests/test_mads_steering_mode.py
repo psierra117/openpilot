@@ -314,8 +314,10 @@ class TestManualGate(OpenpilotTestCase):
     seen = self.drive(mads, sd, GearShifter.manumatic, 5.)
     assert mads.enabled and not mads.active and mads.state_machine.state == State.paused
     assert seen.count(EventNameSP.manualSteeringRequired) == 1 and sd.enabled == cruise
+    sd.state_machine.current_alert_types = alert_types = []
     seen = self.drive(mads, sd, GearShifter.sport, 1.)
     assert mads.active and seen == [EventNameSP.lkasEnable]
+    assert alert_types.count(ET.ENABLE) == 1  # with its sound
 
   def test_a_tap_into_the_gate_does_not_count(self, mocker):
     mads, sd = self.make(mocker)

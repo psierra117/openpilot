@@ -31,9 +31,10 @@ class StateMachine:
     self._events_sp = mads.selfdrive.events_sp
 
     self.state = State.disabled
+    self.announce_enable = False  # with its alert and sound, although cruise is on
 
   def add_current_alert_types(self, alert_type):
-    if not self.selfdrive.enabled:
+    if not self.selfdrive.enabled or (alert_type == ET.ENABLE and self.announce_enable):
       self.ss_state_machine.current_alert_types.append(alert_type)
 
   def check_contains(self, event_type: str) -> bool:
@@ -127,6 +128,7 @@ class StateMachine:
           self.add_current_alert_types(ET.ENABLE)
 
     # check if MADS is engaged and actuators are enabled
+    self.announce_enable = False
     enabled = self.state in ENABLED_STATES
     active = self.state in ACTIVE_STATES
     if active:
