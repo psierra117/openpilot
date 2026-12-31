@@ -105,8 +105,9 @@ class Drive:
     if self.a_model is not None:
       sm["radarState"] = SimpleNamespace(leadOne=SimpleNamespace(present=False), leadTwo=SimpleNamespace(present=False))
       sm["carState"].leftBlinker = sm["carState"].rightBlinker = False
+      sm["controlsState"] = SimpleNamespace(curvature=0.)
       sm["modelV2"] = SimpleNamespace(velocity=SimpleNamespace(x=[self.v] * len(ModelConstants.T_IDXS)), action=SimpleNamespace(shouldStop=False))
-      self.speed_up.update(sm, self.enabled, self.gas or self.brake, self.v, self.card.v_cruise_kph * CV.KPH_TO_MS)
+      self.speed_up.update(sm, self.enabled, self.gas, self.brake, self.v, self.card.v_cruise_kph * CV.KPH_TO_MS)
       self.a_out = self.a_cmd = min(self.a_cmd, self.speed_up.lift(sm, self.a_model, self.a_cmd, a_prev, 0., self.planner.source))
     self.a += (self.a_cmd - self.a) * DT_MDL / 0.4  # the car's delay
     self.v = max(0., self.v + self.a * DT_MDL)
@@ -310,13 +311,13 @@ def test_a_higher_limit_taken_early(monkeypatch):
   assert d.early == Early.available
   d.press(RES)
   assert d.early == Early.accepted and d.set_speed == 50
-  d.until(30)
+  d.until(40)
   assert d.set_speed == 50 and d.kph < 51
   states = []
   while d.to_sign > 0:
     d.step()
     states.append(d.planner.sla.state)
-  assert State.preActive not in states and d.set_speed == 70 and d.kph < 56 and d.sounds == 0
+  assert State.preActive not in states and d.set_speed == 70 and d.kph < 59 and d.sounds == 0
   d.run(15.)
   assert d.set_speed == 70 and d.kph > 68 and d.planner.limit_pace.pace == Pace.reached
 
@@ -338,7 +339,7 @@ def test_a_higher_limit_is_reached_behind_the_sign(monkeypatch, personality, cur
     if at_sign is None and d.to_sign <= 0.:
       at_sign = d.kph
   assert State.preActive not in states and d.set_speed == upcoming
-  assert 50. <= -d.to_sign < 800. and at_sign < current + 8.
+  assert 15. <= -d.to_sign < 800. and at_sign < min(current + 8., upcoming - 4.)
   d.run(3.)
   assert d.kph <= upcoming + 1.
 
@@ -394,6 +395,27 @@ def test_plus_and_minus_brake_firmer(monkeypatch):
   assert gentle.set_speed == firm.set_speed == 70
   assert gentle.hardest > -0.55 and -1.1 < firm.hardest < -0.95 and short_way < 0.65 * long_way
   assert math.isclose(long_way, 390, abs_tol=40)
+
+
+def test_firm_braking_goes_on_with_a_curve_ahead(monkeypatch):
+  d = Drive(monkeypatch, upcoming=0)
+  for button in (MINUS, MINUS, MINUS, PLUS, MINUS):
+    d.press(button)
+  d.planner.scc.map.output_v_target = 40 * CV.KPH_TO_MS  # Smart Cruise Control takes over
+  d.run(2.)
+  assert d.planner.source == custom.LongitudinalPlanSP.LongitudinalPlanSource.sccMap and d.planner.speed_limit_a_min == -1.
+  while d.kph > 69.5:
+    d.step()
+  assert -1.1 < d.hardest < -0.95
+  d.run(2.)  # below the set speed the curve is braked for as before
+  assert d.planner.speed_limit_a_min == 0. and d.a > -0.55
+
+
+def test_a_curve_alone_is_braked_for_gently(monkeypatch):
+  d = Drive(monkeypatch, upcoming=0)
+  d.planner.scc.map.output_v_target = 60 * CV.KPH_TO_MS
+  d.run(10.)
+  assert d.planner.speed_limit_a_min == 0. and -0.55 < d.hardest < -0.4
 
 
 def test_what_ends_the_firm_braking(monkeypatch):

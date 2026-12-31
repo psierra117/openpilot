@@ -43,7 +43,8 @@ def test_brakes_earlier_when_relaxed(personality, low, high):
 
 
 def test_higher_limit_shortly_before_the_sign():
-  assert 1.0 < Drive(50, 50, 70, sign=300).until(70) / (50 * KPH) <= 1.5
+  assert 2.0 < Drive(50, 50, 70, sign=300).until(70) / (50 * KPH) <= 2.5
+  assert 1.5 < Drive(50, 50, 60, sign=300).until(60) / (50 * KPH) < 2.1
 
 
 def test_keeps_the_lower_limit_once_slow_enough():

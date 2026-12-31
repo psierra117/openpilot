@@ -107,9 +107,8 @@ class LongitudinalPlannerSP:
                                           self.resolver.speed_limit_final_last, self.resolver.distance, sm['selfdriveState'].personality, taken_early)
     firm = self.firm_brake.update(long_enabled and self.sla.resume_confirms, long_override, v_ego, v_cruise_cluster,
                                   any((released >> b) & 1 for b in CRUISE_BUTTONS_PLUS), any((released >> b) & 1 for b in CRUISE_BUTTONS_MINUS))
-    a_min = min(a_min, firm)
-    # not for Smart Cruise Control's curve speeds
-    self.speed_limit_a_min = a_min if self.source in (LongitudinalPlanSource.cruise, LongitudinalPlanSource.speedLimitAssist) else 0.
+    # both end at the set speed or limit. Until then they also count while Smart Cruise Control slows the car for a curve
+    self.speed_limit_a_min = min(a_min, firm)
     return self.output_v_target, self.output_a_target
 
   def _update_pace(self, CS, long_enabled: bool, long_override: bool) -> None:

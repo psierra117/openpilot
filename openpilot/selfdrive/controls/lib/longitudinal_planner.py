@@ -97,8 +97,8 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
 
     # a speed lock has its own rules, and nothing comes back when it ends
     engaged = v_hold is None and sm['carControl'].enabled and v_cruise_initialized and not sm['controlsState'].forceDecel and self.sla.resume_confirms
-    pedal = reset_state or sm['carState'].gasPressed or sm['carState'].brakePressed
-    self.speed_up.update(sm, engaged, pedal, v_ego, v_set)
+    pedal = reset_state or sm['carState'].gasPressed
+    self.speed_up.update(sm, engaged, pedal, sm['carState'].brakePressed, v_ego, v_set)
 
     self.mpc.set_weights(prev_accel_constraint, personality=personality)
     if self.CP.openpilotLongitudinalControl:

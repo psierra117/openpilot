@@ -5,8 +5,8 @@ Speed Limit Assist's own rules decide whether it's applied or the driver is aske
 If the map doesn't have the announced lower limit afterwards, a higher one has to be confirmed (SpeedLimitResolver.confirm_raise).
 
 SpeedLimitAhead switches to a lower limit early enough to reach it at the sign, with a deceleration that depends on the
-driving personality, and to a higher one up to RAISE_LEAD_S before the sign, so that it's reached RAISE_REACHED_M behind it
-or later. SpeedLimitBrake lets the planner brake that firmly.
+driving personality, and to a higher one RAISE_LEAD_S before the sign, or a bit later for a small step, so that it isn't
+reached before the sign. SpeedLimitBrake lets the planner brake that firmly.
 """
 from openpilot.cereal import log
 from openpilot.common.realtime import DT_MDL
@@ -19,10 +19,11 @@ MAX_DECEL = {Personality.aggressive: 2.0, Personality.standard: 1.5, Personality
 BRAKE_DELAY_S = 1.2  # building up the deceleration
 EARLY_DECEL = 0.5  # m/s^2, for a limit the driver took early (early_limit.py), with every personality
 CONFIRM_S = 2.5  # the driver is asked this much before the braking has to start
-RAISE_LEAD_S = 1.5
-RAISE_LEAD_MIN_S = 0.2
-RAISE_REACHED_M = 50.
-RAISE_ACCEL = {Personality.relaxed: 0.5, Personality.standard: 0.8, Personality.aggressive: 1.1}  # m/s^2, see speed_up.py
+LOWER_LEAD_S = 1.5  # at least, also when there's nothing to brake
+RAISE_LEAD_S = 2.5  # it takes about a second until the car noticeably speeds up
+RAISE_LEAD_MIN_S = 2.0
+RAISE_REACHED_M = 20.
+RAISE_ACCEL = {Personality.relaxed: 0.5, Personality.standard: 1.0, Personality.aggressive: 1.6}  # m/s^2, see speed_up.py
 MAP_TIMEOUT_S = 3.0  # the map updates once a second
 NEAR_SIGN_M = 50.  # further away when the map drops the sign: the car took another road
 SIGN_PASSED_M, SIGN_PASSED_S = 100., 4.0  # the map can take a few seconds to notice that the car passed the sign
@@ -130,7 +131,7 @@ class SpeedLimitAhead:
     v_target = target(self._next)
     start = raise_distance(v_ego, v_target, RAISE_ACCEL[personality])
     if current == 0. or self._next < current:
-      decel, start = COMFORT_DECEL[personality], RAISE_LEAD_S * v_ego
+      decel, start = COMFORT_DECEL[personality], LOWER_LEAD_S * v_ego
       if self._next == self.early:
         decel, ask = EARLY_DECEL, False
       start = max(start, brake_distance(v_ego, v_target, decel) + (CONFIRM_S * v_ego if ask and v_ego > v_target else 0.))
