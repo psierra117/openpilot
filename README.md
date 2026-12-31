@@ -3,7 +3,7 @@
 ## 🔧 About this fork
 This is a personal, **unofficial** fork of sunnypilot `staging`. It is not supported by sunnypilot or comma.ai.
 
-**Based on:** sunnypilot `staging` 2027.001.000, commit [`3b5d5de7`](https://github.com/sunnypilot/sunnypilot/commit/3b5d5de77c2dc0f6ae79603a089e9617d0bcdb4d) from 2026-12-29.
+**Based on:** sunnypilot `staging` 2027.001.000, commit [`dc67ec86`](https://github.com/sunnypilot/sunnypilot/commit/dc67ec86f83f3ac3469100146ec1504edada4414) from 2026-12-30.
 
 **Status:** experimental. It is developed and driven on one car, a Škoda Octavia Mk3 (MQB) with a comma four. Some features have not been tested on the road yet. You are responsible for the car at all times.
 
