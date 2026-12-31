@@ -102,6 +102,7 @@ def create_acc_accel_control(packer, bus, acc_type, acc_enabled, accel, acc_cont
     "ACC_pos_Sollbeschl_Grad_02": 4.0 if acc_enabled else 0,  # TODO: dynamic adjustment of jerk limits
     "ACC_Anfahren": starting,
     "ACC_Anhalten": stopping,
+    "ACC_Freilaufstrategie_TSK": acc_enabled and coasting,  # an experiment, the stock ACC was never seen sending it
   }
   commands.append(packer.make_can_msg("ACC_06", bus, acc_06_values))
 

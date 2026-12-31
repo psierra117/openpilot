@@ -113,10 +113,11 @@ def test_the_particle_filter():
 
 @pytest.mark.parametrize("active,coasting,info", [(True, False, 2), (True, True, 0), (False, False, 0)])
 def test_message(active, coasting, info):
-  packer, parser = CANPacker("vw_mqb"), CANParser("vw_mqb", [("ACC_07", 0)], 0)
+  packer, parser = CANPacker("vw_mqb"), CANParser("vw_mqb", [("ACC_06", 0), ("ACC_07", 0)], 0)
   msgs = create_acc_accel_control(packer, 0, 1, active, -0.2, 3, False, False, False, coasting=coasting)
   parser.update([(1, msgs)])
   assert parser.vl["ACC_07"]["ACC_Freilauf_Info"] == info
+  assert parser.vl["ACC_06"]["ACC_Freilaufstrategie_TSK"] == (active and coasting)
   if active:
     assert parser.vl["ACC_07"]["ACC_Sollbeschleunigung_02"] == pytest.approx(-0.2, abs=0.006)
     assert parser.vl["ACC_07"]["ACC_Folgebeschl"] == pytest.approx(3.02)  # the panda insists on it
