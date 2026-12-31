@@ -24,6 +24,7 @@ class CarState(CarStateBase):
     self.travel_assist_available = False
     self.curvature_meas = 0.
     self.is_metric = False
+    self.selector_gear = GearShifter.unknown
 
   def update_button_enable(self, buttonEvents: list[structs.CarState.ButtonEvent]):
     if not self.CP.pcmCruise:
@@ -60,9 +61,9 @@ class CarState(CarStateBase):
     elif self.CP.flags & VolkswagenFlags.MEB:
       return self.update_meb(pt_cp, cam_cp, ext_cp)
     else:
-      return self.update_mqb(pt_cp, cam_cp, ext_cp)
+      return self.update_mqb(pt_cp, cam_cp, ext_cp, alt_cp)
 
-  def update_mqb(self, pt_cp, cam_cp, ext_cp) -> structs.CarState:
+  def update_mqb(self, pt_cp, cam_cp, ext_cp, alt_cp) -> structs.CarState:
     ret = structs.CarState()
     ret_sp = structs.CarStateSP()
 
@@ -74,7 +75,7 @@ class CarState(CarStateBase):
       else:
         ret.gearShifter = GearShifter.drive
     else:
-      ret.gearShifter = self.parse_gear_shifter(self.CCP.shifter_values.get(pt_cp.vl["Gateway_73"]["GE_Fahrstufe"], None))
+      ret.gearShifter = self.parse_mqb_gear(pt_cp.vl["Gateway_73"]["GE_Fahrstufe"], alt_cp.vl["Getriebe_06"]["GE_Ist_Fahrstufe"])
 
     if self.CP.flags & VolkswagenFlags.KOMBI_PRESENT:
       self.upscale_lead_car_signal = bool(pt_cp.vl["Kombi_03"]["KBI_Variante"])  # Analog vs digital instrument cluster
@@ -148,6 +149,15 @@ class CarState(CarStateBase):
 
     self.frame += 1
     return ret, ret_sp
+
+  def parse_mqb_gear(self, gear: float, selector: float) -> structs.CarState.GearShifter:
+    # The shift paddles report the manual program as well while the selector stays in E, D or S. Only its manual gate counts.
+    # The selector is only seen at the gateway, without it the last program stays.
+    shifter = GearShifter.sport if gear == 9 else self.parse_gear_shifter(self.CCP.shifter_values.get(gear, None))
+    if shifter == GearShifter.manumatic and selector != 14:
+      return self.selector_gear if self.selector_gear in (GearShifter.eco, GearShifter.sport) else GearShifter.drive
+    self.selector_gear = shifter if shifter != GearShifter.manumatic else self.selector_gear
+    return shifter
 
   def update_pq(self, pt_cp, cam_cp, ext_cp) -> tuple[structs.CarState, structs.CarStateSP]:
     ret = structs.CarState()
@@ -430,6 +440,9 @@ class CarState(CarStateBase):
     if not CP.flags & VolkswagenFlags.MLB:
       pt_messages += [
         ("Blinkmodi_02", 1)  # From J519 BCM (sent at 1Hz when no lights active, 50Hz when active)
+      ]
+      alt_messages += [
+        ("Getriebe_06", float("nan")),  # Gear selector position, optional: only on the powertrain CAN at the gateway
       ]
     if CP.flags & VolkswagenFlags.STOCK_HCA_PRESENT:
       cam_messages += [

@@ -58,6 +58,15 @@ sections:
         label: Disengage
       enablement:
       - $ref: '#/macros/offroad'
+    - key: MqbManualGearPausesSteering
+      widget: toggle
+      title: Steer Yourself in the Manual Gate
+      description: Moving the gear selector to the manual gate turns the steering off, also while cruise is on. Back in E, D or
+        S it comes on again if it was on before. The shift paddles don't change anything.
+      visibility:
+      - type: capability
+        field: volkswagen_mqb
+        equals: true
 - id: blinker
   title: Blinker Control
   description: Lateral pause behavior during turn signals

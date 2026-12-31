@@ -212,6 +212,19 @@
                       "type": "offroad_only"
                     }
                   ]
+                },
+                {
+                  "key": "MqbManualGearPausesSteering",
+                  "widget": "toggle",
+                  "title": "Steer Yourself in the Manual Gate",
+                  "description": "Moving the gear selector to the manual gate turns the steering off, also while cruise is on. Back in E, D or S it comes on again if it was on before. The shift paddles don't change anything.",
+                  "visibility": [
+                    {
+                      "type": "capability",
+                      "field": "volkswagen_mqb",
+                      "equals": true
+                    }
+                  ]
                 }
               ]
             }
@@ -631,7 +644,7 @@
               "key": "VagStalkBehavior",
               "widget": "toggle",
               "title": "MQB Stock ACC Buttons",
-              "description": "Makes the ACC buttons work like the original ACC, on the cruise stalk or the steering wheel. +/- changes the speed in large steps, also while cruise is off to preselect a speed. RESUME turns cruise on with that speed, then adds a small step. SET turns cruise on with the current speed, then takes off a small step. While Speed Limit Assist asks about a limit, only RESUME takes it, higher or lower. +, - and SET change the speed instead and decline it. + and then - within 2 seconds brakes firmer down to the set speed. A higher set speed is reached faster on a clear road, depending on the driving personality. Steps are 1 and 10, or your Custom ACC Speed Intervals (short press is the small step, long press the large one).",
+              "description": "Makes the ACC buttons work like the original ACC, on the cruise stalk or the steering wheel. +/- changes the speed in large steps, also while cruise is off to preselect a speed. RESUME turns cruise on with that speed, then adds a small step. SET turns cruise on with the current speed, then takes off a small step. While Speed Limit Assist asks about a limit, only RESUME takes it, higher or lower. +, - and SET change the speed instead and decline it. + and then - within 2 seconds brakes firmer down to the set speed. How firmly - brakes and how fast a higher set speed is reached on a clear road depends on the driving personality. Steps are 1 and 10, or your Custom ACC Speed Intervals (short press is the small step, long press the large one).",
               "visibility": [
                 {
                   "type": "capability",
@@ -661,6 +674,26 @@
                 {
                   "type": "param",
                   "key": "VagStalkBehavior",
+                  "equals": true
+                }
+              ],
+              "enablement": [
+                {
+                  "type": "capability",
+                  "field": "has_longitudinal_control",
+                  "equals": true
+                }
+              ]
+            },
+            {
+              "key": "MqbPersonalityFromGear",
+              "widget": "toggle",
+              "title": "Driving Personality from Gear Selector",
+              "description": "E drives Relaxed, D Standard and S Aggressive. In the manual gate the last one stays. The distance buttons then only change the following distance (1.25, 1.45 or 1.75 s), which is kept when the gear selector's program changes.",
+              "visibility": [
+                {
+                  "type": "capability",
+                  "field": "volkswagen_mqb",
                   "equals": true
                 }
               ],

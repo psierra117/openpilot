@@ -71,6 +71,7 @@ struct SelfdriveStateSP @0x81c2f05a394cf4af {
   intelligentCruiseButtonManagement @1 :IntelligentCruiseButtonManagement;
   buttonsPressed @2 :UInt16;
   buttonsReleaseToggle @3 :UInt16;
+  followDistance @4 :UInt8;  # 0: the driving personality's, otherwise that of the personality with this number minus 1
 
   enum AudibleAlert {
     none @0;

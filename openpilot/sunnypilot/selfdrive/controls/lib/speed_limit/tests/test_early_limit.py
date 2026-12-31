@@ -11,6 +11,7 @@ from openpilot.common.params import Params
 from openpilot.common.realtime import DT_MDL
 from openpilot.selfdrive.car.cruise import VCruiseHelper
 from openpilot.selfdrive.controls.lib.longitudinal_planner import A_CRUISE_MIN, get_cruise_accel
+from openpilot.sunnypilot.selfdrive.controls.lib.firm_brake import FirmBrake
 from openpilot.sunnypilot.selfdrive.controls.lib.longitudinal_planner import LongitudinalPlannerSP
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit import speed_limit_assist
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.common import Mode, Policy
@@ -425,8 +426,34 @@ def test_plus_and_minus_brake_firmer(monkeypatch):
   gentle, long_way = braking_distance(monkeypatch, MINUS, MINUS, MINUS)
   firm, short_way = braking_distance(monkeypatch, MINUS, MINUS, MINUS, PLUS, MINUS)
   assert gentle.set_speed == firm.set_speed == 70
-  assert gentle.hardest > -0.55 and -1.1 < firm.hardest < -0.95 and short_way < 0.65 * long_way
-  assert math.isclose(long_way, 390, abs_tol=40)
+  assert -0.77 < gentle.hardest < -0.65 and -1.32 < firm.hardest < -1.15 and short_way < 0.7 * long_way
+  assert math.isclose(long_way, 290, abs_tol=35)
+
+
+@pytest.mark.parametrize("personality,alone,firm", [(Personality.relaxed, 0.5, 1.0), (Personality.standard, 0.7, 1.2), (Personality.aggressive, 1.0, 1.5)])
+def test_minus_brakes_as_the_personality_says(monkeypatch, personality, alone, firm):
+  for buttons, expected in (((MINUS,) * 3, alone), ((MINUS, MINUS, MINUS, PLUS, MINUS), firm)):
+    d = Drive(monkeypatch, upcoming=0, personality=personality)
+    for button in buttons:
+      d.press(button)
+    assert d.planner.speed_limit_a_min == -expected
+    while d.kph > 71:
+      d.step()
+    assert math.isclose(d.hardest, -expected, abs_tol=0.1 * expected)
+    d.run(3.)
+    assert d.planner.speed_limit_a_min == 0.
+
+
+def test_only_the_drivers_minus_brakes_firmer():
+  brake, kwargs = FirmBrake(), {"plus": False, "personality": Personality.aggressive}
+  assert brake.update(True, False, 28., 28., minus=False, **kwargs) == 0.
+  assert brake.update(True, False, 28., 20., minus=False, **kwargs) == 0.  # Speed Limit Assist or Speed Lock
+  assert brake.update(True, False, 28., 18., minus=True, **kwargs) == -1.
+  for _ in range(10):  # 0.5 s
+    assert brake.update(True, False, 28., 18., minus=False, **kwargs) == -1.
+  assert brake.update(True, False, 28., 15., minus=False, **kwargs) == 0.
+  brake.update(True, False, 28., 12., minus=True, **kwargs)
+  assert brake.update(True, True, 28., 12., minus=False, **kwargs) == 0. == brake.update(True, False, 28., 12., minus=False, **kwargs)  # gas
 
 
 def test_firm_braking_goes_on_with_a_curve_ahead(monkeypatch):
@@ -435,10 +462,10 @@ def test_firm_braking_goes_on_with_a_curve_ahead(monkeypatch):
     d.press(button)
   d.planner.scc.map.output_v_target = 40 * CV.KPH_TO_MS  # Smart Cruise Control takes over
   d.run(2.)
-  assert d.planner.source == custom.LongitudinalPlanSP.LongitudinalPlanSource.sccMap and d.planner.speed_limit_a_min == -1.
+  assert d.planner.source == custom.LongitudinalPlanSP.LongitudinalPlanSource.sccMap and d.planner.speed_limit_a_min == -1.2
   while d.kph > 69.5:
     d.step()
-  assert -1.1 < d.hardest < -0.95
+  assert -1.32 < d.hardest < -1.15
   d.run(2.)  # below the set speed the curve is braked for as before
   assert d.planner.speed_limit_a_min == 0. and d.a > -0.55
 
