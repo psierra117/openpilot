@@ -12,6 +12,7 @@ from openpilot.selfdrive.car.cruise import V_CRUISE_MAX
 from openpilot.selfdrive.controls.lib.curve_speed import CurveSpeed
 from openpilot.sunnypilot.junctions.slow_down import JunctionPlanner
 from openpilot.sunnypilot.selfdrive.car.mqb import gateway_missing
+from openpilot.sunnypilot.selfdrive.controls.lib.curve_brake import CurveBrake
 from openpilot.sunnypilot.selfdrive.controls.lib.e2e_alerts_helper import E2EAlertsHelper
 from openpilot.sunnypilot.selfdrive.controls.lib.firm_brake import FirmBrake
 from openpilot.sunnypilot.selfdrive.controls.lib.smart_cruise_control.smart_cruise_control import SmartCruiseControl
@@ -51,6 +52,7 @@ class LongitudinalPlannerSP:
     self.early_limit = EarlyLimit()
     self.limit_pace = LimitPace()
     self.firm_brake = FirmBrake()
+    self.curve_brake = CurveBrake()
     self.junctions = JunctionPlanner()
     self.driver_goes_on = False  # + or RESUME, but not to take a speed limit
     self.generation = int(model_bundle.generation) if (model_bundle := get_active_bundle()) else None
@@ -116,8 +118,11 @@ class LongitudinalPlannerSP:
     firm = self.firm_brake.update(long_enabled and self.sla.resume_confirms, long_override, v_ego, v_cruise_cluster,
                                   any((released >> b) & 1 for b in CRUISE_BUTTONS_PLUS), any((released >> b) & 1 for b in CRUISE_BUTTONS_MINUS),
                                   sm['selfdriveState'].personality)
-    # both end at the set speed or limit. Until then they also count while Smart Cruise Control slows the car for a curve
-    self.speed_limit_a_min = min(a_min, firm)
+    curve = self.curve_brake.update(self.scc.vision, self.scc.map, v_ego)
+    if self.source not in (LongitudinalPlanSource.sccVision, LongitudinalPlanSource.sccMap):  # a lower set speed or limit
+      curve = 0.
+    # the first two end at the set speed or limit. Until then they also count while Smart Cruise Control slows the car for a curve
+    self.speed_limit_a_min = min(a_min, firm, curve)
     return self.output_v_target, self.output_a_target
 
   def _update_pace(self, CS, a_target: float, long_enabled: bool, long_override: bool) -> None:

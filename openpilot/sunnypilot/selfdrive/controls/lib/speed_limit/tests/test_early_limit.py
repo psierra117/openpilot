@@ -477,6 +477,46 @@ def test_a_curve_alone_is_braked_for_gently(monkeypatch):
   assert d.planner.speed_limit_a_min == 0. and -0.55 < d.hardest < -0.4
 
 
+@pytest.mark.parametrize("personality,firm", [(Personality.relaxed, 1.0), (Personality.standard, 1.2), (Personality.aggressive, 1.5)])
+def test_turning_cruise_on_far_above_the_set_speed(monkeypatch, personality, firm):
+  d = Drive(monkeypatch, upcoming=0, personality=personality)
+  d.enabled = False
+  d.run(1.)
+  for _ in range(7):
+    d.press(MINUS)
+  assert d.set_speed == 30 and d.planner.speed_limit_a_min == 0.
+  d.v, d.enabled, start = 81.5 / 3.6, True, d.to_sign
+  d.step()
+  assert d.planner.speed_limit_a_min == -firm
+  while start - d.to_sign < 221:
+    d.step()
+  assert d.kph < 36 and math.isclose(d.hardest, -firm, abs_tol=0.1 * firm)
+  d.run(8.)
+  assert d.planner.speed_limit_a_min == 0. and d.kph < 33
+
+
+def test_what_changes_the_braking_after_turning_it_on():
+  kwargs = {"plus": False, "minus": False, "personality": Personality.relaxed}
+
+  def resumed(over=15.):
+    brake = FirmBrake()
+    brake.update(False, False, 25., 20., **kwargs)
+    return brake, brake.update(True, False, 25., 25. - over / 3.6, **kwargs)
+
+  assert resumed(8.)[1] == 0. and resumed(12.)[1] == -1.  # only far above it
+  brake, _ = resumed()
+  for _ in range(20):
+    assert brake.update(True, False, 25., 25. - 15 / 3.6, **kwargs) == -1.
+  assert brake.update(True, False, 25., 15., plus=False, minus=True, personality=Personality.relaxed) == -1.  # even lower
+  assert brake.update(True, False, 25., 16., **kwargs) == 0.  # higher
+  for change in ((True, True), (False, False)):  # gas, cruise off
+    brake, _ = resumed()
+    assert brake.update(*change, 25., 20., **kwargs) == 0.
+  brake, _ = resumed()
+  brake.update(True, True, 25., 20., **kwargs)
+  assert brake.update(True, False, 25., 20., **kwargs) == 0.
+
+
 def test_what_ends_the_firm_braking(monkeypatch):
   def firm(*buttons):
     d = Drive(monkeypatch, upcoming=0)
