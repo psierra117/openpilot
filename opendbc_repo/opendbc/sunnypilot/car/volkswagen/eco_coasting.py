@@ -11,7 +11,9 @@ while the clutch is really open, with and without cruise.
 COAST_PAUSE: the gearbox didn't open the clutch for a request while cruise was active, but 0.25 s after it was turned off. So
 cruise reports "standby" while the car may coast, the same messages as while the driver is on the gas pedal. openpilot stays
 engaged. Cruise is active again with the next message, 0.02 s, as soon as there's a car ahead or anything asks for more braking
-than rolling does, and then the car needs up to 0.4 s until it's ready. Not again for PAUSE_WAIT_S.
+than rolling does, but not before PAUSE_MIN_S. Not again for PAUSE_WAIT_S.
+The car accepts cruise again only 0.54 to 0.56 s after it went to standby. A pause of a single message ended in a cruise fault:
+the car was still in standby 0.5 s after "active" was sent again. Pauses from 0.72 s on were accepted at once.
 """
 import math
 
@@ -31,6 +33,7 @@ SURPLUS_KEEP = (-0.18, 0.3)  # so that the clutch doesn't open and close all the
 MIN_ACCEL = -0.5  # m/s^2, firmer braking is never left to rolling
 WAIT_S = 0.5
 PAUSE_SURPLUS = 0.15  # m/s^2, cruise wants less than rolling by this much: it brakes
+PAUSE_MIN_S = 0.7  # the car needs it, a shorter one can end in a cruise fault
 PAUSE_WAIT_S = 2.  # so that it doesn't go on and off all the time, also since a car ahead was last seen
 PITCH_S = 0.5  # smoothing
 MIN_SPEED = 20 / 3.6  # m/s
@@ -105,13 +108,13 @@ class EcoCoasting:
     self.active = False
     self.paused = False  # cruise, for the gearbox
     self._clear_s = 0.
+    self._paused_s = 0.
     self._ready_s = 0.
     self._estimate = RollEstimate(dt)
     self.learner = RollLearner(dt)
 
   def update(self, CS, CC, controls_speed: bool, accel: float) -> bool:
     """Every ACC message. controls_speed: openpilot does, and it's not stopping or pulling away"""
-    self.paused = False
     if not self.CP_SP.flags & VolkswagenFlagsSP.ECO_COASTING:
       return False
     set_speed = CC.hudControl.setSpeed
@@ -129,5 +132,12 @@ class EcoCoasting:
     if self.CP_SP.flags & VolkswagenFlagsSP.COAST_PAUSE:
       clear = ready and roll - accel <= PAUSE_SURPLUS and not CS.out.brakePressed and not CC.hudControl.leadVisible
       self._clear_s = self._clear_s + self.dt if clear else 0.
-      self.paused = self.active and self._clear_s >= PAUSE_WAIT_S
+      may_pause = self.active and self._clear_s >= PAUSE_WAIT_S
+      if self.paused:
+        self._paused_s += self.dt
+        self.paused = may_pause or self._paused_s < PAUSE_MIN_S - self.dt / 2
+      else:
+        # not when cruise already wants more speed than rolling gives, it would end again right away
+        self._paused_s = 0.
+        self.paused = may_pause and roll is not None and roll - accel >= SURPLUS[0]
     return self.active

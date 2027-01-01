@@ -11,7 +11,7 @@ from opendbc.car.volkswagen.carstate import CarState
 from opendbc.car.volkswagen.interface import CarInterface
 from opendbc.car.volkswagen.mqbcan import create_acc_accel_control
 from opendbc.car.volkswagen.values import CAR, VolkswagenFlags
-from opendbc.sunnypilot.car.volkswagen.eco_coasting import EcoCoasting, roll_accel
+from opendbc.sunnypilot.car.volkswagen.eco_coasting import PAUSE_MIN_S, EcoCoasting, roll_accel
 from opendbc.sunnypilot.car.volkswagen.values import VolkswagenFlagsSP
 from openpilot.common.params import Params
 from openpilot.sunnypilot.selfdrive.car.interfaces import _initialize_eco_coasting
@@ -203,6 +203,25 @@ def test_cruise_pauses_to_coast():
 @pytest.mark.parametrize("accel,lead,brake", [(-0.25, True, False), (-0.45, False, False), (-2., False, False), (-0.25, False, True), (0.5, False, False)])
 def test_cruise_is_back_with_the_next_message(accel, lead, brake):
   assert pause([(3., -0.25, False, False), (DT, accel, lead, brake), (1.9, -0.25, False, False), (0.7, -0.25, False, False)]) == [True, False, False, True]
+
+
+@pytest.mark.parametrize("accel,lead,brake", [(-0.25, True, False), (-2., False, False), (-0.25, False, True), (0.5, False, False)])
+def test_a_pause_is_never_too_short_for_the_car(accel, lead, brake):
+  """A single message of standby ended in a cruise fault"""
+  coasting, paused = EcoCoasting(NS(flags=int(PAUSE)), DT), []
+  for _ in range(300):
+    started = any(paused)
+    coasting.update(NS(rolls_freely=False, coasting_allowed=True, out=NS(gearShifter=Gear.eco, vEgo=20., brakePressed=brake and started)),
+                    NS(orientationNED=slope(0.), hudControl=NS(setSpeed=20., leadVisible=lead and started)), True, accel if started else -0.25)
+    paused.append(coasting.paused)
+  first = paused.index(True)
+  assert sum(paused) == round(PAUSE_MIN_S / DT) and all(paused[first:first + sum(paused)])
+
+
+def test_no_pause_when_cruise_wants_more_speed():
+  """Coasting still goes on, but it's about to end"""
+  assert pause([(1.5, -0.25, False, False), (3., -0.12, False, False)]) == [False, False]
+  assert pause([(1.5, -0.25, False, False), (3., -0.12, False, False), (0.1, -0.25, False, False)])[-1]
 
 
 @pytest.mark.parametrize("keys,flags", [((), 0), (("MqbCoastPausesCruise",), 0), (("MqbHypermiling", "MqbCoastPausesCruise"), 13)])
