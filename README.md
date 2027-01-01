@@ -45,6 +45,7 @@ Other brands don't get the MQB settings and confirm limits as in sunnypilot. The
 * **Relaxed** follows at 1.75 s, further back than Standard.
 * On MQB cars every distance button cycles through the driving personalities, not only one of them.
 * On MQB cars the instrument cluster shows the following distance for 2 seconds after it changed or cruise was turned on, like the original ACC. 1.25, 1.45 and 1.75 s are steps 1, 3 and 5 of 5.
+* On MQB cars with an analog instrument cluster, the car ahead moves closer and further away with the real time gap. It stands on the line of the chosen following distance at 1.25, 1.45 or 1.75 s. It is shown as soon as openpilot detects it, also while cruise is off.
 * Smart Cruise Control brakes for curves as firmly as needed, up to 1.5 instead of 0.5 m/s², when it starts above 50 km/h. It aims at 2.5 instead of 2.0 m/s² of lateral acceleration.
 
 ### Settings after a bad contact (Experimental)

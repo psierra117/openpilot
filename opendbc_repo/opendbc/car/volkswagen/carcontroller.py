@@ -10,6 +10,7 @@ from opendbc.sunnypilot.car.volkswagen.brake_prompt import BrakePrompt
 from opendbc.sunnypilot.car.volkswagen.eco_coasting import EcoCoasting
 from opendbc.sunnypilot.car.volkswagen.distance_display import DistanceDisplay
 from opendbc.sunnypilot.car.volkswagen.icbm import IntelligentCruiseButtonManagementInterface
+from opendbc.sunnypilot.car.volkswagen.lead_distance import LeadDistance
 
 VisualAlert = structs.CarControl.HUDControl.VisualAlert
 LongCtrlState = structs.CarControl.Actuators.LongControlState
@@ -66,6 +67,7 @@ class CarController(CarControllerBase, IntelligentCruiseButtonManagementInterfac
     self.hca_mitigation = HCAMitigation(self.CCP)
     self.distance_display = DistanceDisplay(DT_CTRL)
     self.brake_prompt = BrakePrompt(CP_SP)
+    self.lead_distance = LeadDistance(self.CCP.ACC_HUD_STEP * DT_CTRL)
     self.eco_coasting = EcoCoasting(CP_SP, self.CCP.ACC_CONTROL_STEP * DT_CTRL)
 
   def update(self, CC, CC_SP, CS, now_nanos):
@@ -197,8 +199,11 @@ class CarController(CarControllerBase, IntelligentCruiseButtonManagementInterfac
 
       else:
         lead_distance = 0
-        if hud_control.leadVisible and self.frame * DT_CTRL > 1.0:  # Don't display lead until we know the scaling factor
-          lead_distance = 512 if CS.upscale_lead_car_signal else 8
+        if self.frame * DT_CTRL > 1.0:  # Don't display lead until we know the scaling factor
+          if self.CCS is mqbcan and not CS.upscale_lead_car_signal:
+            lead_distance = self.lead_distance.update(CC_SP, CS.out.vEgo)
+          elif hud_control.leadVisible:
+            lead_distance = 512 if CS.upscale_lead_car_signal else 8
         acc_hud_status = self.CCS.acc_hud_status_value(CS.out.cruiseState.available, CS.out.accFaulted, CC.longActive and not self.eco_coasting.paused)
         # FIXME: PQ may need to use the on-the-wire mph/kmh toggle to fix rounding errors
         # FIXME: Detect clusters with vEgoCluster offsets and apply an identical vCruiseCluster offset
