@@ -304,8 +304,8 @@ sections:
     widget: toggle
     title: Cluster Distance Test
     description: Finds out how the instrument cluster shows the distance to the car ahead. Turn this on while the car is off, then start the engine and
-      stay in P with cruise off. The cluster goes through 29 distances in two passes of about a minute, in the second one it shows cruise as active although it isn't.
-      The comma four shows the number of each step. Film both. It turns itself off together with the car.
+      stay in P with cruise off. The cluster goes through 15 distances in about 40 seconds and then starts again. It shows cruise as active although it isn't.
+      The set speed is 100 plus the number of the distance, so only the cluster has to be filmed. It turns itself off together with the car.
     visibility:
     - type: capability
       field: volkswagen_mqb

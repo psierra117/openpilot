@@ -4,7 +4,6 @@ import pytest
 import raylib_nb as rl
 
 from opendbc.car.structs import car
-from opendbc.sunnypilot.car.volkswagen.lead_display_test import PASS_STEPS, STEP_S, VALUES
 from openpilot.selfdrive.ui.sunnypilot.mici.onroad import lead_display_test as module
 
 Gear = car.CarState.GearShifter
@@ -23,9 +22,3 @@ def test_when_it_is_shown(monkeypatch, on, gear, enabled, hidden, shown):
   screen = module.LeadDisplayTestScreen()
   screen.render(rl.Rectangle(0, 0, 464, 240), hidden)
   assert not screen._broken and bool(drawn) == shown
-
-
-def test_lines():
-  assert module.get_lines(0.1) == ("no car", "pass 1, real status")
-  assert module.get_lines((PASS_STEPS - 1) * STEP_S + 0.1) == (f"{len(VALUES)}: 1021", "pass 1, real status")
-  assert module.get_lines((PASS_STEPS + 2) * STEP_S + 0.1) == ("1: 1", "pass 2, shown as active")
