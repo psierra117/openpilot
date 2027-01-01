@@ -1,8 +1,9 @@
 """Hypermiling in E (MqbHypermiling), for MQB cars: drives for low consumption while the gear selector is in E
 
-- Not faster than 100 km/h, except for the 3 % that "Coast in E" allows downhill. The set speed in the cluster stays.
-- Uphill the car gets slower instead of getting more gas, down to 80 km/h, or 5 % below a lower set speed or limit. It gets
-  faster again on the next downhill, or with the engine if there's none within WAIT_S.
+- Not faster than 100 km/h, except for the 3 % that eco_roll.py allows downhill. The set speed in the cluster stays.
+- Uphill, from about 2 % on, the car gets slower instead of getting more gas, down to 80 km/h, or 5 % below a lower set speed
+  or limit. It gets faster again on the next downhill, or with the engine if there's none within WAIT_S. The measured slope can
+  be off by more than half a percent, for example with a loaded trunk, so it's compared with GPS while driving (SlopeBias).
 - Downhill, from 80 km/h on, it only gets as fast as it rolls.
 - Behind another car or a truck it keeps the following distance uphill as well, for the slipstream. That distance isn't changed,
   and trucks aren't told apart from cars.
@@ -30,7 +31,11 @@ FLOOR, FLOOR_PART = 80 * CV.KPH_TO_MS, 0.95
 PULSE_V, PULSE_ACCEL = (50 * CV.KPH_TO_MS, 80 * CV.KPH_TO_MS), (1.0, 0.8)  # m/s, m/s^2
 JERK = 0.5  # m/s^3
 PITCH_S = 1.  # smoothing
-CLIMB = (0.012, 0.005)  # slope from which it's a hill, and until it's over
+CLIMB = (0.02, 0.015)  # slope from which it's a hill, and until it's over
+BIAS_S = (10., 90.)  # averaging, longer the longer it has learned
+MAX_BIAS = 0.02
+BIAS_SPEED = 12.  # m/s
+MAX_SLOPE_ERROR = 0.05  # more is a bump or bad GPS
 SAG_DECEL = -0.25  # m/s^2, the most on a steep hill
 WAIT_S = 10.  # for a downhill, after a hill up or down
 ROLLS = (0.05, 0.)  # m/s^2, the car gets faster by itself, and until it doesn't
@@ -47,11 +52,29 @@ def pulse_accel(v_ego: float) -> float:
   return float(np.interp(v_ego, PULSE_V, PULSE_ACCEL))
 
 
+class SlopeBias:
+  """How much steeper the measured slope is than the road, compared with how fast GPS says the car climbs"""
+  def __init__(self, dt: float):
+    self.dt = dt
+    self.bias = 0.
+    self._learned_s = 0.
+
+  def update(self, orientation, v_ego: float, gps_slope: float | None) -> None:
+    if gps_slope is None or v_ego < BIAS_SPEED or len(orientation) != 3 or not math.isfinite(orientation[1]) or not math.isfinite(gps_slope):
+      return
+    error = math.sin(orientation[1]) - gps_slope
+    if abs(error) < MAX_SLOPE_ERROR:
+      self._learned_s += self.dt
+      self.bias += self.dt / min(max(self._learned_s, BIAS_S[0]), BIAS_S[1]) * (error - self.bias)
+      self.bias = min(max(self.bias, -MAX_BIAS), MAX_BIAS)
+
+
 class Hypermiling:
   def __init__(self, CP, CP_SP, dt: float = DT_MDL):
     self.available = CP.brand == "volkswagen" and bool(CP_SP.flags & VolkswagenFlagsSP.HYPERMILING)
     self.dt = dt
     self.active = False
+    self.slope_bias = SlopeBias(dt)
     self._reset()
 
   def _reset(self) -> None:
@@ -64,8 +87,10 @@ class Hypermiling:
     """For the speed-up helper"""
     return pulse_accel(v_ego) if self.active else None
 
-  def start(self, sm, engaged: bool) -> None:
-    """Every planner cycle, before the others"""
+  def start(self, sm, engaged: bool, gps_slope: float | None = None) -> None:
+    """Every planner cycle, before the others. gps_slope: climbing speed / speed, learned from in every gear"""
+    if self.available and gps_slope is not None:
+      self.slope_bias.update(sm['carControl'].orientationNED, sm['carState'].vEgo, gps_slope)
     self.active = self.available and engaged and sm['carState'].gearShifter == GearShifter.eco
     if not self.active:
       self._reset()
@@ -117,7 +142,8 @@ class Hypermiling:
       return None
     self._pitch = orientation[1] if self._pitch is None else self._pitch + self.dt / PITCH_S * (orientation[1] - self._pitch)
     roll = roll_accel(v_ego, self._pitch) + sm['carStateSP'].rollOffset
-    self._climbing = math.sin(self._pitch) > CLIMB[self._climbing]
+    # only for this: the offset for rolling is learned with the measured slope
+    self._climbing = math.sin(self._pitch) - self.slope_bias.bias > CLIMB[self._climbing]
     self._rolls = roll > ROLLS[self._rolls]
     self._wait_s = WAIT_S if self._climbing or self._rolls else max(0., self._wait_s - self.dt)
     return roll

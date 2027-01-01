@@ -66,10 +66,10 @@ def _initialize_eco_coasting(CP: structs.CarParams, CP_SP: structs.CarParamsSP, 
   params = params or Params()
   if not is_mqb(CP.brand, CP.flags) or not CP.openpilotLongitudinalControl:
     return
-  if params.get_bool("MqbEcoCoasting"):
-    CP_SP.flags |= VolkswagenFlagsSP.ECO_COASTING.value
-  if params.get_bool("MqbHypermiling"):  # needs the rolling as well
+  if params.get_bool("MqbHypermiling"):
     CP_SP.flags |= VolkswagenFlagsSP.ECO_COASTING.value | VolkswagenFlagsSP.HYPERMILING.value
+    if params.get_bool("MqbCoastPausesCruise"):
+      CP_SP.flags |= VolkswagenFlagsSP.COAST_PAUSE.value
 
 
 def _initialize_brake_prompt(CP: structs.CarParams, CP_SP: structs.CarParamsSP, params: Params | None = None) -> None:

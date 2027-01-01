@@ -130,7 +130,7 @@ def test_message(active, coasting, info):
                                                             (True, True, VolkswagenFlags.PQ, False), (True, True, VolkswagenFlags.MEB, False)])
 def test_setting(on, longitudinal, flags, expected):
   params = Params()
-  params.put_bool("MqbEcoCoasting", on, block=True)
+  params.put_bool("MqbHypermiling", on, block=True)
   CP_SP = structs.CarParamsSP()
   _initialize_eco_coasting(car.CarParams(brand="volkswagen", flags=int(flags), openpilotLongitudinalControl=longitudinal), CP_SP, params)
   assert bool(CP_SP.flags & VolkswagenFlagsSP.ECO_COASTING) == expected
@@ -169,12 +169,78 @@ def test_hypermiling_rolls_above_100_not_above_the_set_speed():
   assert any(coast([0.] * 100, v=104 / 3.6, percent=-4., set_speed=130 / 3.6))
 
 
-@pytest.mark.parametrize("keys,flags", [((), 0), (("MqbEcoCoasting",), 1), (("MqbHypermiling",), 5), (("MqbEcoCoasting", "MqbHypermiling"), 5)])
-def test_hypermiling_also_coasts(keys, flags):
+@pytest.mark.parametrize("on,flags", [(False, 0), (True, 5)])
+def test_hypermiling_also_coasts(on, flags):
   params = Params()
-  for key in ("MqbEcoCoasting", "MqbHypermiling"):
-    params.put_bool(key, key in keys, block=True)
+  params.put_bool("MqbHypermiling", on, block=True)
+  params.remove("MqbCoastPausesCruise")
   for long in (True, False):
     CP_SP = structs.CarParamsSP()
     _initialize_eco_coasting(car.CarParams(brand="volkswagen", openpilotLongitudinalControl=long), CP_SP, params)
     assert CP_SP.flags == (flags if long else 0)
+
+
+PAUSE = VolkswagenFlagsSP.ECO_COASTING | VolkswagenFlagsSP.COAST_PAUSE
+
+
+def pause(steps, flags=PAUSE):
+  """steps: (seconds, accel, lead, brake pedal). Returns after which ones cruise is paused"""
+  coasting, result = EcoCoasting(NS(flags=int(flags)), DT), []
+  for seconds, accel, lead, brake in steps:
+    for _ in range(round(seconds / DT)):
+      coasting.update(NS(rolls_freely=False, coasting_allowed=True, out=NS(gearShifter=Gear.eco, vEgo=20., brakePressed=brake)),
+                      NS(orientationNED=slope(0.), hudControl=NS(setSpeed=20., leadVisible=lead)), True, accel)
+    result.append(coasting.paused)
+  return result
+
+
+def test_cruise_pauses_to_coast():
+  assert pause([(1.9, -0.25, False, False), (0.3, -0.25, False, False)]) == [False, True]
+  assert pause([(5., -0.25, False, False)], VolkswagenFlagsSP.ECO_COASTING) == [False]
+  assert pause([(5., -0.25, False, False)], VolkswagenFlagsSP.COAST_PAUSE) == [False]
+
+
+@pytest.mark.parametrize("accel,lead,brake", [(-0.25, True, False), (-0.45, False, False), (-2., False, False), (-0.25, False, True), (0.5, False, False)])
+def test_cruise_is_back_with_the_next_message(accel, lead, brake):
+  assert pause([(3., -0.25, False, False), (DT, accel, lead, brake), (1.9, -0.25, False, False), (0.7, -0.25, False, False)]) == [True, False, False, True]
+
+
+@pytest.mark.parametrize("keys,flags", [((), 0), (("MqbCoastPausesCruise",), 0), (("MqbHypermiling", "MqbCoastPausesCruise"), 13)])
+def test_pause_needs_hypermiling(keys, flags):
+  params = Params()
+  for key in ("MqbHypermiling", "MqbCoastPausesCruise"):
+    params.put_bool(key, key in keys, block=True)
+  CP_SP = structs.CarParamsSP()
+  _initialize_eco_coasting(car.CarParams(brand="volkswagen", flags=0, openpilotLongitudinalControl=True), CP_SP, params)
+  for key in ("MqbHypermiling", "MqbCoastPausesCruise"):
+    params.remove(key)
+  assert CP_SP.flags == flags
+
+
+def test_the_messages_while_cruise_is_paused():
+  """As with the driver on the gas pedal, and active again at once for a car ahead"""
+  CP = CarInterface.get_non_essential_params(CAR.SKODA_OCTAVIA_MK3)
+  CP.openpilotLongitudinalControl = True
+  CP_SP = CarInterface.get_non_essential_params_sp(CP, CAR.SKODA_OCTAVIA_MK3)
+  ci = CarInterface(CP, CP_SP)
+  CP_SP.flags |= int(PAUSE)
+  assert isinstance(ci.CS, CarState) and isinstance(ci.CC, CarController)
+  ci.CS.out = car.CarState(vEgo=20., gearShifter=Gear.eco, cruiseState=car.CarState.CruiseState(available=True)).as_reader()
+  ci.CS.coasting_allowed = True
+  ci.CS.gra_stock_values = {"COUNTER": 0}
+  ci.CS.ldw_stock_values = {}
+  parser = CANParser("vw_mqb", [("ACC_02", 0), ("ACC_06", 0), ("ACC_07", 0)], ci.CC.CAN.pt)
+  CC = car.CarControl.new_message(enabled=True, longActive=True)
+  CC.orientationNED = slope(0.)
+  CC.hudControl.setSpeed = 20.
+  CC.actuators.accel = -0.25
+  CC.actuators.longControlState = "pid"
+  seen = []
+  for i in range(400):
+    CC.hudControl.leadVisible = i >= 300
+    _, msgs = ci.apply(CC.as_reader(), structs.CarControlSP(), i * 10_000_000)
+    parser.update([(i * 10_000_000 + 1, msgs)])
+    seen.append((parser.vl["ACC_06"]["ACC_Status_ACC"], round(parser.vl["ACC_06"]["ACC_Sollbeschleunigung_02"], 2), parser.vl["ACC_07"]["ACC_Freilauf_Info"],
+                 parser.vl["ACC_02"]["ACC_Status_Anzeige"]))
+  assert seen[190][0] == 3 and set(seen[220:300]) == {(2, 3.01, 0, 2)}
+  assert {s[:2] for s in seen[302:]} == {(3, -0.25)} and seen[310][3] == 3

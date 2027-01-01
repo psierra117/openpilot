@@ -1,6 +1,6 @@
-"""A green leaf below the speed limit sign, for "Hypermiling in E" and "Coast in E"
+"""A green leaf below the speed limit sign, for "Hypermiling in E"
 
-The outline: hypermiling is active. Filled: the car rolls with the clutch open, as the gearbox reports it.
+The outline: hypermiling is active. Filled: the car rolls with the clutch open, as the gearbox reports it, also without cruise.
 """
 import raylib_nb as rl
 
@@ -48,8 +48,7 @@ class LeafIcon:
     sm = ui_state.sm
     hypermiling = bool(sm.alive["longitudinalPlanSP"] and sm["longitudinalPlanSP"].hypermiling)
     CS = sm["carState"]
-    rolls = sm.alive["carStateSP"] and sm["carStateSP"].rollsFreely and CS.vEgo > MIN_SPEED and CS.gearShifter == car.CarState.GearShifter.eco and \
-            sm["selfdriveState"].enabled
+    rolls = sm.alive["carStateSP"] and sm["carStateSP"].rollsFreely and CS.vEgo > MIN_SPEED and CS.gearShifter == car.CarState.GearShifter.eco
     self._rolls_s = self._rolls_s + 1 / gui_app.target_fps if rolls else 0.
     return hypermiling, self._rolls_s > ROLLS_S
 
