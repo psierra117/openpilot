@@ -309,7 +309,7 @@ def test_length_and_plausibility_are_in_the_message():
 
 
 def roadworks_after(*steps, road="A 1", map_limit=120):
-  """steps: a limit, "sign", "end", metres as a float, or (radians, road)"""
+  """steps: a limit, "sign", "end", meters as a float, or (radians, road)"""
   r, log = Roadworks(), []
   r.drive(0., 0., road)
   for step in steps:

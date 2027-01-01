@@ -1,6 +1,7 @@
 """Hold the gas 3 s to set the speed (speed_lock.py)."""
 import json
 import math
+from itertools import pairwise
 
 import pytest
 
@@ -371,7 +372,7 @@ def test_back_up_to_the_locked_speed_gently_and_gradually():
     a = min(2.0, p.a_max(a))  # nothing else holding back: the cap alone
     steps.append(a)
   assert steps[0] == gh.HOLD_JERK * p.dt  # from a light brake: from 0, a step of one jerk tick, not straight to the cap
-  assert all(b - a <= gh.HOLD_JERK * p.dt + 1e-9 for a, b in zip(steps, steps[1:]))
+  assert all(b - a <= gh.HOLD_JERK * p.dt + 1e-9 for a, b in pairwise(steps))
   assert steps[-1] == gh.HOLD_A_MAX and max(steps) == gh.HOLD_A_MAX
   assert 1.5 <= steps.index(gh.HOLD_A_MAX) * p.dt <= 3.0  # up to the cap in about 2 s: as smooth as the drive's best
   assert p.a_max(gh.HOLD_A_MAX) == gh.HOLD_A_MAX  # at the cap: stays there
@@ -616,7 +617,7 @@ def test_back_on_after_a_light_it_picks_up_like_the_driver():
   for _ in range(40):  # the cap rises to the driver's curve at PICKUP_JERK, not in one step
     a = p.a_max(a)
     steps.append(a)
-  assert all(b - a <= gh.PICKUP_JERK * p.dt + 1e-9 for a, b in zip(steps, steps[1:]))
+  assert all(b - a <= gh.PICKUP_JERK * p.dt + 1e-9 for a, b in pairwise(steps))
   # the model holding back while picking up is lifted to it (the model's plan isn't slowing below the speed now)
   assert p.lift(0.3, 1.2, v, 30 * MPH) == pytest.approx(1.2)
   # ... but not when the model plans to slow under the speed now (another light) or brakes firmly
@@ -738,7 +739,7 @@ def test_past_20_mph_it_eases_down_to_the_hold_cap():
   for _ in range(100):
     a = p.a_max(a)
     steps.append(a)
-  assert all(x - y <= gh.LAUNCH_EASE_JERK * p.dt + 1e-9 for x, y in zip([1.5] + steps, steps))  # no step down
+  assert all(x - y <= gh.LAUNCH_EASE_JERK * p.dt + 1e-9 for x, y in zip([1.5] + steps, steps, strict=False))  # no step down
   assert steps[-1] == gh.FOLLOW_A_MAX  # then the usual gentle cap
   assert 2.0 <= steps.index(gh.FOLLOW_A_MAX) * p.dt <= 3.0
   assert p.a_max(gh.FOLLOW_A_MAX) == gh.FOLLOW_A_MAX and not p.launch_ease
@@ -773,7 +774,7 @@ def test_a_close_car_speeding_up_is_followed_up_to_the_lock():
   for _ in range(60):
     a = p.a_max(a)
     steps.append(a)
-  assert all(y - x <= gh.OPEN_JERK * p.dt + 1e-9 for x, y in zip([0.0] + steps, steps)) and steps[-1] == gh.OPEN_A_MAX
+  assert all(y - x <= gh.OPEN_JERK * p.dt + 1e-9 for x, y in zip([0.0] + steps, steps, strict=False)) and steps[-1] == gh.OPEN_A_MAX
   # firm braking, a planned stop and a planned real slowdown are still the model's
   assert p.lift(-1.2, 0.7, v, 60 * MPH) == -1.2
   assert p.lift(-0.2, 0.7, v, 60 * MPH, plan_stops=True) == -0.2
@@ -834,5 +835,5 @@ def test_it_eases_off_when_the_car_ahead_stops_pulling_away():
     a = p.a_max(a)
     out.append((a, p.lift(0.0, a, v, 60 * MPH)))
   assert not p.opening and out[-1] == (gh.FOLLOW_A_MAX, 0.0)
-  assert all(x[0] - y[0] <= gh.LAUNCH_EASE_JERK * p.dt + 1e-9 for x, y in zip(out, out[1:]))
-  assert all(x[1] - y[1] <= 0.1 for x, y in zip(out, out[1:]))  # no jerk
+  assert all(x[0] - y[0] <= gh.LAUNCH_EASE_JERK * p.dt + 1e-9 for x, y in pairwise(out))
+  assert all(x[1] - y[1] <= 0.1 for x, y in pairwise(out))  # no jerk
