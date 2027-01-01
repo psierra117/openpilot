@@ -101,9 +101,11 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
 
     # a speed lock has its own rules, and nothing comes back when it ends
     engaged = v_hold is None and sm['carControl'].enabled and v_cruise_initialized and not sm['controlsState'].forceDecel and self.sla.resume_confirms
-    self.hypermiling.start(sm, v_hold is None and not reset_state and not sm['controlsState'].forceDecel)
+    self.hypermiling.start(sm, v_hold is None and not reset_state and not sm['controlsState'].forceDecel,
+                           self.gps_slope(sm) if self.hypermiling.available else None)
     pedal = reset_state or sm['carState'].gasPressed
-    self.speed_up.update(sm, engaged, pedal, sm['carState'].brakePressed, v_ego, self.hypermiling.limit(v_set), self.hypermiling.active)
+    self.speed_up.update(sm, engaged, pedal, sm['carState'].brakePressed, v_ego, self.hypermiling.limit(v_set), self.hypermiling.active,
+                         self.resolver.speed_limit_final if self.resolver.speed_limit_valid else 0.)
 
     self.mpc.set_weights(prev_accel_constraint, personality=personality)
     if self.CP.openpilotLongitudinalControl:

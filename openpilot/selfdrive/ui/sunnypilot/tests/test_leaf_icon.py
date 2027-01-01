@@ -16,13 +16,12 @@ class FakeSM(dict):
   alive = {"longitudinalPlanSP": True, "carStateSP": True}
 
 
-def draw(monkeypatch, frames=60, hidden=False, hypermiling=True, rolls=False, v=25., gear=Gear.eco, enabled=True):
+def draw(monkeypatch, frames=60, hidden=False, hypermiling=True, rolls=False, v=25., gear=Gear.eco):
   drawn = []
   monkeypatch.setattr(module.gui_app, "texture", lambda path, *size: path)
   monkeypatch.setattr(module.rl, "draw_texture_ex", lambda icon, *args: drawn.append(icon))
   monkeypatch.setattr(module, "ui_state", NS(sm=FakeSM(longitudinalPlanSP=NS(hypermiling=hypermiling), carStateSP=NS(rollsFreely=rolls),
-                                                       carState=NS(vEgo=v, gearShifter=gear, leftBlindspot=False),
-                                                       selfdriveState=NS(enabled=enabled)), blindspot=True))
+                                                       carState=NS(vEgo=v, gearShifter=gear, leftBlindspot=False)), blindspot=True))
   icon = module.LeafIcon()
   for _ in range(frames):
     icon.render(WIDE, hidden)
@@ -33,8 +32,7 @@ def draw(monkeypatch, frames=60, hidden=False, hypermiling=True, rolls=False, v=
 @pytest.mark.parametrize("state,expected", [
   ({}, "leaf_outline.png"), ({"rolls": True}, "leaf.png"), ({"hypermiling": False, "rolls": True}, "leaf.png"), ({"hypermiling": False}, None),
   ({"hidden": True, "rolls": True}, None), ({"rolls": True, "frames": 10}, "leaf_outline.png"),
-  ({"hypermiling": False, "rolls": True, "v": 2.}, None), ({"hypermiling": False, "rolls": True, "gear": Gear.drive}, None),
-  ({"hypermiling": False, "rolls": True, "enabled": False}, None)])
+  ({"hypermiling": False, "rolls": True, "v": 2.}, None), ({"hypermiling": False, "rolls": True, "gear": Gear.drive}, None)])
 def test_what_it_shows(monkeypatch, state, expected):
   assert draw(monkeypatch, **state) == expected
 

@@ -11,7 +11,8 @@ if the car is still below the set speed.
 It doesn't speed up for nothing: shortly before the next lower limit, curve or junction it only holds the speed, see worth_it.py.
 
 It also starts when the car falls a little behind the set speed for no reason, and then holds that speed. Not when a car ahead, a
-curve or the model has slowed it down by more than SLOWED: the road may be a slower one now, so the driver has to ask.
+curve or the model has slowed it down by more than SLOWED: the road may be a slower one now, so the driver has to ask. Except when
+it was only a car ahead and the speed limit is known to be at least the set speed: then it goes on when the road is clear.
 """
 from collections.abc import Iterable
 
@@ -40,6 +41,7 @@ BLOCKED_S = 5.  # a planned stop, a turn or walking speed
 SLOWED = 3.  # m/s, the model took off this much: it means it
 SLOWED_KEEP_S = 1.  # still the same slowing down after a break this short
 LEAD_KEEP_S = 3.  # since a car ahead was last seen
+OTHER_S = 1.  # the model may see a car ahead a little earlier
 SCC_S = 0.3  # Smart Cruise Control is the source for this long: a curve. Shorter it flickers, and its speed counts anyway
 LATERAL_ACCEL = 2.0  # m/s^2, a tight curve or a roundabout, also when nothing slows the car for it
 CURVE_KEEP_S = 1.  # since the last sign of a curve
@@ -75,6 +77,8 @@ class SpeedUp:
     self._v_before, self._since_objects = 0., SLOWED_KEEP_S
     self._v_reason = 0.  # the highest speed since there was a reason to hold back
     self._lost = False  # it took off more than SLOWED: no start by itself
+    self._had_lead = False  # since there was a reason to hold back
+    self._other_s = 0.  # with a reason that isn't a car ahead or a curve
 
   def _end(self, why: str) -> None:
     if self.active:
@@ -86,8 +90,10 @@ class SpeedUp:
       self._setting = bool(self._params.get(PARAM, return_default=True))
     self._frame += 1
 
-  def update(self, sm, engaged: bool, pedal: bool, brake: bool, v_ego: float, set_speed: float, always: bool = False) -> None:
-    """Every planner cycle. pedal: the driver controls the speed. set_speed in m/s. always: also with the setting off"""
+  def update(self, sm, engaged: bool, pedal: bool, brake: bool, v_ego: float, set_speed: float, always: bool = False,
+             limit: float = 0.) -> None:
+    """Every planner cycle. pedal: the driver controls the speed. set_speed in m/s. always: also with the setting off.
+    limit: the speed limit here, 0 if it isn't known"""
     self._read_params()
     self._enabled = self._setting or always
     if not self._enabled:
@@ -118,6 +124,9 @@ class SpeedUp:
         self._start()
     elif not (self.active or self._over or self._lost or pedal or brake) and engaged and self._free_s > FELL_S and FELL < set_speed - v_ego < FELL_MAX:
       self._start(holds=True)
+    elif self._lost and self._only_lead and not (self.active or self._over or pedal or brake) and engaged and self._free_s > FELL_S and limit > set_speed - 0.1:
+      self._lost = False
+      self._start()
     if not engaged:
       self._over = self._lost = False
       self._blocked_s = self._v_before = self._v_reason = 0.
@@ -142,6 +151,7 @@ class SpeedUp:
     self._blocked_s = self._blocked_s + self.dt if ends and not waiting else 0.
     self._over |= self._blocked_s > BLOCKED_S or self._slowed_a_lot(sm['carState'].vEgo, slows, waiting)
     self._free_s = 0. if slows or ends or waiting else self._free_s + self.dt
+    self._update_reason(slows, ends, junction)
     self._update_lost(sm['carState'].vEgo)
     if slows or ends or waiting:
       return a_model
@@ -159,6 +169,23 @@ class SpeedUp:
       return a_model
     self._lifted_s += self.dt
     return float(min(a, max(a_model, a_prev + JERK[personality] * self.dt)))  # comes gradually, goes at once
+
+  @property
+  def _only_lead(self) -> bool:
+    return self._had_lead and self._other_s < OTHER_S
+
+  def _update_reason(self, slows: bool, ends: bool, junction: bool) -> None:
+    """Before _update_lost"""
+    if self._free_s > 0.:
+      return
+    if self._v_reason == 0. and not self._lost:  # a new one
+      self._had_lead, self._other_s = False, 0.
+    lead = self._since_lead < LEAD_KEEP_S
+    self._had_lead |= lead
+    if ends or junction:
+      self._other_s = OTHER_S
+    elif slows and not lead:
+      self._other_s += self.dt
 
   def _update_lost(self, v_ego: float) -> None:
     """For any reason, but only below the set speed: slowing down to a lower one is what the driver wants"""

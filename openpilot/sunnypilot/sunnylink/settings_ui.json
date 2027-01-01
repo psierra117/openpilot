@@ -2151,10 +2151,10 @@
               ]
             },
             {
-              "key": "MqbEcoCoasting",
+              "key": "MqbHypermiling",
               "widget": "toggle",
-              "title": "Coast in E (Experimental)",
-              "description": "With cruise on, the gearbox may open the clutch in E while the car gets as fast by rolling as cruise wants, as it does without cruise. Downhill it may get up to 3 % faster than the set speed, then it brakes back to it once and holds it for the rest of the hill. Whether it coasts is up to the car. It doesn't while the particle filter is regenerated.",
+              "title": "Hypermiling in E (Experimental)",
+              "description": "Saves fuel while the gear selector is in E. Not faster than 100 km/h (62 mph), also with a higher set speed. On hills from about 2 % the car gets slower instead of using more gas, down to 80 km/h (50 mph), or 5 % below a lower set speed or limit, and downhill it gets faster again by rolling. Behind another car or a truck it keeps the following distance uphill. It rolls towards lower limits up to 300 m earlier. With cruise on, the gearbox may open the clutch and coast, as it does without cruise, downhill up to 3 % faster than the set speed. Whether it coasts is up to the car. Watch the traffic behind you, the gas pedal or D ends it.",
               "visibility": [
                 {
                   "type": "capability",
@@ -2174,14 +2174,19 @@
               ]
             },
             {
-              "key": "MqbHypermiling",
+              "key": "MqbCoastPausesCruise",
               "widget": "toggle",
-              "title": "Hypermiling in E (Experimental)",
-              "description": "Saves fuel while the gear selector is in E. Not faster than 100 km/h (62 mph), also with a higher set speed. Uphill the car gets slower instead of using more gas, down to 80 km/h (50 mph), or 5 % below a lower set speed or limit, and downhill it gets faster again by rolling. Behind another car or a truck it keeps the following distance uphill. It rolls towards lower limits up to 300 m earlier. Includes Coast in E. Watch the traffic behind you, the gas pedal or D ends it.",
+              "title": "Pause Cruise to Coast (Experimental)",
+              "description": "Part of Hypermiling in E. While the car may roll, the car's own cruise control is switched to standby, because the gearbox keeps the clutch closed while it's active. openpilot stays engaged. The cruise symbol in the cluster may go out meanwhile. Cruise is active again as soon as there's a car ahead or the car has to brake. Braking can then start up to 0.4 s later.",
               "visibility": [
                 {
                   "type": "capability",
                   "field": "volkswagen_mqb",
+                  "equals": true
+                },
+                {
+                  "type": "param",
+                  "key": "MqbHypermiling",
                   "equals": true
                 }
               ],

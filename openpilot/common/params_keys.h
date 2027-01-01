@@ -321,7 +321,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     // Speed Lock
     {"GasHoldSetSpeed", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"VagStalkBehavior", {PERSISTENT | BACKUP, BOOL, "0"}},
-    {"MqbEcoCoasting", {PERSISTENT | BACKUP, BOOL, "0"}},
+    {"MqbCoastPausesCruise", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"JunctionSlowDown", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"MqbFollowDistance", {PERSISTENT | BACKUP, INT, "1"}},
     {"MqbHypermiling", {PERSISTENT | BACKUP, BOOL, "0"}},

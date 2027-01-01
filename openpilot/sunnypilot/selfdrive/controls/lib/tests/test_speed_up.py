@@ -27,6 +27,7 @@ class Drive:
     self.hardest = self.step = 0.
     self.slow: Slow | None = None
     self.eco = False  # "Hypermiling in E"
+    self.limit = 0.
     self.jitter = self.plan_jitter = 0.
     self.drops = 0
     self.rng = np.random.default_rng(1)
@@ -42,7 +43,7 @@ class Drive:
             "controlsState": NS(curvature=self.curvature),
             "selfdriveState": log.SelfdriveState.new_message(personality=self.personality).as_reader(),
             "modelV2": NS(velocity=NS(x=list(plan)), action=NS(shouldStop=self.stop))}
-      self.speed_up.update(sm, self.enabled, self.gas, self.brake, self.v, self.set, self.eco)
+      self.speed_up.update(sm, self.enabled, self.gas, self.brake, self.v, self.set, self.eco, self.limit / 3.6)
       prev = self.a
       self.a_cruise = get_cruise_accel(self.set, self.v, self.a_cruise, prev, DT_MDL)
       self.a = min(self.a_cruise, self.speed_up.lift(sm, a_model, self.a_cruise, prev, self.curve, self.source,
@@ -549,3 +550,33 @@ def test_it_never_brakes():
   before = d.v
   d.run(1.5)
   assert d.v >= before - 0.01
+
+
+@pytest.mark.parametrize("limit,goes", [(100., True), (130., True), (0., False), (70., False)])
+def test_goes_on_after_a_slow_car_if_the_limit_is_known(limit, goes):
+  d = Drive(kph=100.)
+  d.limit, d.lead, d.a_model = limit, True, -0.5
+  d.run(18.)
+  assert d.kph < 70.
+  d.lead, d.a_model = False, 0.05
+  d.run(3.)
+  assert not d.speed_up.active
+  d.run(17.)
+  assert (d.kph > 80.) == goes
+
+
+@pytest.mark.parametrize("other", [{"a_model": -0.5}, {"stop": True}, {"right": True}, {"source": LongitudinalPlanSource.sccVision}])
+def test_doesnt_go_on_if_it_wasnt_only_the_car(other):
+  d = Drive(kph=100.)
+  d.limit, d.lead, d.a_model = 100., True, -0.5
+  d.run(10.)
+  d.lead = "source" in other and False
+  for key, value in other.items():
+    setattr(d, key, value)
+  d.a_model = -0.5
+  d.run(8.)
+  d.stop = d.right = False
+  d.source, d.a_model = LongitudinalPlanSource.cruise, 0.05
+  v = d.kph
+  d.run(15.)
+  assert d.kph < v + 5.

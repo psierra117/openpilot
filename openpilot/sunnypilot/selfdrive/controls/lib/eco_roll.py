@@ -1,4 +1,4 @@
-"""Lets the car roll up to 3 % above the set speed in E, for "Coast in E" on MQB cars
+"""Lets the car roll up to 3 % above the set speed in E, for "Hypermiling in E" on MQB cars
 
 Cruise would brake a car that gets faster downhill right at the set speed, and brake it back to a slightly lower one. Here it
 asks for what the car does by itself, so the gearbox can keep the clutch open (eco_coasting.py). Above 3 % it slows the car

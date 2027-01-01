@@ -49,7 +49,7 @@ def test_level_road(set_kph):
   assert 99.5 < min(speeds) and max(speeds) < 100.2
 
 
-@pytest.mark.parametrize("percent", [2., 5., 10.])
+@pytest.mark.parametrize("percent", [2.5, 5., 10.])
 @pytest.mark.parametrize("set_kph,floor", [(130, 80.), (100, 80.), (90, 80.), (70, 66.5), (50, 47.5)])
 def test_gets_slower_uphill_but_not_too_slow(set_kph, floor, percent):
   speeds, accels = drive(percent, 90., kph=min(set_kph, 100), set_kph=set_kph)
@@ -65,6 +65,32 @@ def test_pulls_away_uphill():
 def test_a_gentle_slope_is_no_hill():
   speeds, _ = drive(0.8, 60.)
   assert min(speeds) > 99.5
+
+
+def learned(error, seconds=120., v=25., gps=0.01):
+  eco = Hypermiling(VW, ON)
+  sm = {"carControl": NS(orientationNED=[0., math.asin(0.01 + error), 0.]), "carState": NS(gearShifter=Gear.drive, vEgo=v)}
+  for _ in range(round(seconds / DT_MDL)):
+    eco.start(sm, True, gps)
+  return eco.slope_bias.bias
+
+
+def test_learns_how_wrong_the_slope_is():
+  assert learned(0.0063) == pytest.approx(0.0063, abs=0.0005) and learned(-0.005) == pytest.approx(-0.005, abs=0.0005)
+  assert abs(learned(0.0063, 2.)) < 0.002
+  assert learned(0.03) == 0.02 and learned(0.08) == 0.
+  assert learned(0.006, gps=None) == 0. and learned(0.006, v=8.) == 0. and learned(0.006, gps=math.nan) == 0.
+
+
+def test_a_level_road_measured_too_steep_is_no_hill():
+  eco = Hypermiling(VW, ON)
+  sm = {"carControl": NS(orientationNED=[0., 0.022, 0.]), "carState": NS(gearShifter=Gear.eco, vEgo=25.), "carStateSP": NS(rollOffset=0.),
+        "radarState": NS(leadOne=NO_LEAD)}
+  results = []
+  for _ in range(60 * 20):
+    eco.start(sm, True, 0.012)
+    results.append(eco.update(sm, 25., 27.7, 0.5, 0.5, 50.))
+  assert results[100] < 0.5 and results[-1] == 0.5
 
 
 def test_gets_faster_downhill_by_rolling():
@@ -134,7 +160,7 @@ def test_no_rolling_above_a_speed_limit():
   assert max(speeds) < 90.2
 
 
-@pytest.mark.parametrize("percent", [1.2, 0.9, 0.5, 3.])
+@pytest.mark.parametrize("percent", [2., 1.7, 1.2, 0.5, 3.])
 def test_no_hunting(percent):
   _, accels = drive(lambda t: percent + 0.4 * math.sin(t), 180.)
   turns = sum(1 for a, b in zip(accels[::20], accels[20::20], strict=False) if (a > 0.1) != (b > 0.1))

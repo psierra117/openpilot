@@ -146,6 +146,14 @@ class LongitudinalPlannerSP:
         slows.append(limit_ahead(self.resolver.get_target_speed(limit), distance, personality))
     return slows
 
+  def gps_slope(self, sm: messaging.SubMaster) -> float | None:
+    """How steep the road is, from how fast GPS says the car climbs"""
+    service = self.scc.map.gps_location_service
+    gps = sm[service]
+    if not sm.alive[service] or not gps.hasFix or len(gps.vNED) != 3 or gps.speed < 5.:
+      return None
+    return -gps.vNED[2] / gps.speed
+
   def rolls_to(self) -> tuple[float, float] | None:
     """For "Hypermiling in E": the speed for the next lower limit and how far it is, if it's going to count without a question"""
     limit, distance = self.resolver.ahead.coming
