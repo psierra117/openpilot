@@ -103,7 +103,7 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
     engaged = v_hold is None and sm['carControl'].enabled and v_cruise_initialized and not sm['controlsState'].forceDecel and self.sla.resume_confirms
     self.hypermiling.start(sm, v_hold is None and not reset_state and not sm['controlsState'].forceDecel)
     pedal = reset_state or sm['carState'].gasPressed
-    self.speed_up.update(sm, engaged, pedal, sm['carState'].brakePressed, v_ego, self.hypermiling.limit(v_set))
+    self.speed_up.update(sm, engaged, pedal, sm['carState'].brakePressed, v_ego, self.hypermiling.limit(v_set), self.hypermiling.active)
 
     self.mpc.set_weights(prev_accel_constraint, personality=personality)
     if self.CP.openpilotLongitudinalControl:
@@ -153,7 +153,7 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
       output_a_target_e2e = self.speed_lock.lift_e2e(sm['modelV2'], output_a_target_e2e, self.a_cruise, v_hold, curve_offset, self.source)
     else:  # nor right after a higher set speed
       output_a_target_e2e = self.speed_up.lift(sm, output_a_target_e2e, self.a_cruise, prev_output_a_target, curve_offset, self.source,
-                                               self.eco_roll.a_roll, a_junction is not None, self.slows_ahead(sm), self.hypermiling.raise_accel)
+                                               self.eco_roll.a_roll, a_junction is not None, self.slows_ahead(sm), self.hypermiling.raise_accel(v_ego))
 
     candidates = [(output_a_target_mpc, self.mpc.source, output_should_stop_mpc),
                   (self.a_cruise, LongitudinalPlanSource.cruise, cruise_should_stop),

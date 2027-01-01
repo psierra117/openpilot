@@ -8,6 +8,7 @@ from openpilot.common.params import Params
 from openpilot.common.realtime import DT_MDL
 from openpilot.selfdrive.controls.lib.longitudinal_planner import get_cruise_accel
 from openpilot.selfdrive.modeld.constants import ModelConstants
+from openpilot.sunnypilot.selfdrive.controls.lib.hypermiling import pulse_accel
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_up import PARAM, LongitudinalPlanSource, SpeedUp
 from openpilot.sunnypilot.selfdrive.controls.lib.worth_it import HOLD_S, Slow, limit_ahead, worth_accel, worth_speed
 
@@ -25,6 +26,7 @@ class Drive:
     self.enabled, self.gas, self.curve, self.source, self.plan = True, False, 0., LongitudinalPlanSource.cruise, None
     self.hardest = self.step = 0.
     self.slow: Slow | None = None
+    self.eco = False  # "Hypermiling in E"
     self.jitter = self.plan_jitter = 0.
     self.drops = 0
     self.rng = np.random.default_rng(1)
@@ -40,11 +42,12 @@ class Drive:
             "controlsState": NS(curvature=self.curvature),
             "selfdriveState": log.SelfdriveState.new_message(personality=self.personality).as_reader(),
             "modelV2": NS(velocity=NS(x=list(plan)), action=NS(shouldStop=self.stop))}
-      self.speed_up.update(sm, self.enabled, self.gas, self.brake, self.v, self.set)
+      self.speed_up.update(sm, self.enabled, self.gas, self.brake, self.v, self.set, self.eco)
       prev = self.a
       self.a_cruise = get_cruise_accel(self.set, self.v, self.a_cruise, prev, DT_MDL)
       self.a = min(self.a_cruise, self.speed_up.lift(sm, a_model, self.a_cruise, prev, self.curve, self.source,
-                                                      slows_ahead=[self.slow] if self.slow else []))
+                                                      slows_ahead=[self.slow] if self.slow else [],
+                                                      raise_accel=pulse_accel(self.v) if self.eco else None))
       self.drops += self.a < prev - 0.1
       if self.a > a_model:
         self.step = max(self.step, self.a - prev)
@@ -458,6 +461,28 @@ class TestToggle:
     d.run(3.5)
     d.raise_to(110).run(1.)
     assert d.speed_up.active
+
+  def test_hypermiling_helps_also_when_off(self):
+    d = self.drive(False)
+    d.eco, d.personality = True, Personality.relaxed
+    d.v = 40 / 3.6
+    d.set = d.v
+    d.run(1.)
+    d.raise_to(100).run(3.)
+    assert d.speed_up.active and 0.95 < d.hardest < 1.01
+    d.run(12.)
+    assert d.kph > 80. and 0.78 < d.a < 0.82
+    d.eco = False  # another gear
+    d.run(1.)
+    assert not d.speed_up.active and d.a <= d.a_model + 0.01
+
+  def test_hypermiling_gives_way_as_well(self):
+    d = self.drive(False)
+    d.eco = True
+    d.raise_to(100).run(3.)
+    d.lead = True
+    d.run(1.)
+    assert d.a <= d.a_model + 0.01
 
 
 PERSONALITIES = (Personality.relaxed, Personality.standard, Personality.aggressive)
