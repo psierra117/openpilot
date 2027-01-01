@@ -2350,6 +2350,12 @@
           "description": "Experimental alerts of this fork",
           "items": [
             {
+              "key": "DistanceWarning",
+              "widget": "toggle",
+              "title": "Distance Warning (Experimental)",
+              "description": "Shows two cars and \"Increase Distance\" when you are less than 0.9 seconds behind the car ahead for 3 seconds, from 60 km/h (37 mph). Also without cruise, without a sound. It isn't shown while the car is braking or while an alert is on the screen."
+            },
+            {
               "key": "StandstillBrakeAlert",
               "widget": "toggle",
               "title": "Standstill Brake Alert (Experimental)",
