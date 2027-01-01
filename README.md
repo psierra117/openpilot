@@ -52,7 +52,7 @@ Other brands don't get the MQB settings and confirm limits as in sunnypilot. The
 If the gateway harness isn't recognized at startup, for example because of a bad contact, sunnypilot deletes Alpha Longitudinal, Smart Cruise Control and Custom ACC Increments, and sets Speed Limit from Assist to Warning. On Volkswagen Group cars (not MEB) this fork keeps them. They have no effect on that drive, the original ACC is used, and they apply again after the next good start.
 
 ### Privacy
-**Connect Service** in the device settings chooses where the drives go. They are always recorded on the device first.
+**Connect Service**, in the network settings on the comma four and under Device in the sunnylink app, chooses where the drives go. They are always recorded on the device first.
 
 | Service | What it does |
 |---|---|
@@ -63,12 +63,14 @@ If the gateway harness isn't recognized at startup, for example because of a bad
 Drives recorded with local connect or off are not uploaded to comma later either, and neither are older ones that were still waiting when you switched. comma's servers can still ask for single files of them while comma connect is on.
 
 **local connect** needs a server that isn't part of this repository. The protocol is in `openpilot/sunnypilot/local_connect/client.py`.
-* Tap **local connect** in the device settings on the comma four and enter the server's IPv4 address. Then compare the code on both sides and confirm it on the server.
+* **Pairing:** allow it on the server first. Then tap **local connect** in the network settings on the comma four and **find my server**, or turn on **Pair New Server** under Device in the sunnylink app. The device looks for the server in your home network and shows a code. Confirm it on the server if it's the same there. An IPv4 address can be entered on the comma four instead.
+* If a drive has to be deleted on the device before it was sent, its small log stays, up to 2 GB or roughly 70 hours. So distance, map, speeds and overrides still reach the server later, just without video and recognized signs.
+* A new server replaces the old one once it's confirmed, until then the drives still go to the old one. It only gets what hasn't been sent yet.
 * It sends everything that was recorded, including the full videos and the logs, only while the car is off. The device needs power for that.
 * It only sends on a Wi-Fi that isn't metered, if the server is in that same network and has the certificate it was paired with.
 * **Bookmarks:** swipe left on the screen while driving. The server is told which minute it was, and that minute, the two before and the one after are sent first. What it does with them is up to the server, for example keeping them when it deletes old drives.
-* The tile shows how many files are left. When the storage is full, the oldest drives are deleted, sent or not, as in openpilot.
-* Address and key stay on the device. They are not in the logs or backups and sunnylink can't read them.
+* The tile and the sunnylink app, under Device, show how many files are left and whether it's paired. When the storage is full, the oldest drives are deleted, sent or not, as in openpilot.
+* Address and key stay on the device. They are not in the logs or backups and sunnylink can't read them. The two lines in the app go through sunnylink's servers, so they can tell for example whether the device is in your home Wi-Fi.
 
 local connect and off don't stop every request to comma: the pairing status, notifications and GPS assistance data are still fetched, and so are maps and routes if navigation is on. sunnylink has its own settings.
 

@@ -10,12 +10,16 @@ import json
 import os
 import secrets
 import ssl
+from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlencode
 
 PORT = 8448
 TIMEOUT_S = 15
 HASH_TIMEOUT_S = 300  # the server reads a whole file again before it confirms it
 CHUNK = 1 << 20
+SEARCH_TIMEOUT_S = 1.5
+SEARCH_THREADS = 64
+MAX_HOSTS = 1024  # a larger network isn't searched
 
 
 class ServerError(Exception):
@@ -41,18 +45,54 @@ def parse_address(text: str) -> tuple[str, int] | None:
   return str(ip), number
 
 
-def directly_connected(host: str, routes: str) -> bool:
-  """Whether the address is in the Wi-Fi's own network, not behind a gateway or a VPN. routes: /proc/net/route"""
-  ip = int(ipaddress.IPv4Address(host))
-  best: tuple[int, bool] | None = None
+def _routes(routes: str) -> list[tuple[int, int, bool]]:
+  """Network, mask and whether it is the Wi-Fi's own one, not behind a gateway or a VPN. routes: /proc/net/route"""
+  out = []
   for line in routes.splitlines()[1:]:
     fields = line.split()
     if len(fields) < 8:
       continue
     dest, gateway, mask = (int.from_bytes(bytes.fromhex(fields[i]), "little") for i in (1, 2, 7))  # as the CPU has them
-    if ip & mask == dest and (best is None or mask > best[0]):
-      best = mask, gateway == 0 and fields[0].startswith(("wl", "eth", "en"))
+    out.append((dest, mask, gateway == 0 and fields[0].startswith(("wl", "eth", "en"))))
+  return out
+
+
+def directly_connected(host: str, routes: str) -> bool:
+  ip = int(ipaddress.IPv4Address(host))
+  best = max(((mask, own) for dest, mask, own in _routes(routes) if ip & mask == dest), default=None)
   return best is not None and best[1]
+
+
+def hosts_at_home(routes: str) -> list[str]:
+  out = []
+  for dest, mask, own in _routes(routes):
+    network = ipaddress.IPv4Network((dest, mask.bit_count()))
+    if own and network.is_private and not network.is_link_local and network.num_addresses <= MAX_HOSTS:
+      out += [str(host) for host in network.hosts() if directly_connected(str(host), routes)]
+  return sorted(set(out), key=ipaddress.IPv4Address)
+
+
+def open_for_pairing(host: str, port: int = PORT) -> bool:
+  """Asks without saying who we are. The certificate is compared later, with the code"""
+  context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+  context.check_hostname, context.verify_mode = False, ssl.CERT_NONE
+  connection = http.client.HTTPSConnection(host, port, timeout=SEARCH_TIMEOUT_S, context=context)
+  try:
+    connection.request("GET", "/v1/hello")
+    response = connection.getresponse()
+    answer = json.loads(response.read(1000)) if response.status == 200 else None
+    return isinstance(answer, dict) and answer.get("service") == "local-connect" and answer.get("pairing") is True
+  except (OSError, ValueError, http.client.HTTPException):
+    return False
+  finally:
+    connection.close()
+
+
+def find_servers(routes: str, is_open=open_for_pairing) -> list[str]:
+  """The servers in the home network on which somebody has just allowed pairing"""
+  hosts = hosts_at_home(routes)
+  with ThreadPoolExecutor(SEARCH_THREADS) as pool:
+    return [host for host, found in zip(hosts, pool.map(is_open, hosts), strict=True) if found]
 
 
 def new_pairing(address: str) -> dict:
