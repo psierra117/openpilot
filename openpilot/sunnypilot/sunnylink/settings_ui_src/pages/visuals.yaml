@@ -112,24 +112,6 @@ sections:
     title: Show Next Speed Limit
     description: On the comma four, show the next speed limit from the map as a sign with the distance to it. It is to the right
       of the current limit. When off, it only appears while RESUME takes it early. It does not affect driving. The OpenStreetMap database of the location must be downloaded.
-  - key: StandstillBrakeAlert
-    widget: toggle
-    title: Standstill Brake Alert (Experimental)
-    description: Turn this on if your car shows an ACC error while standing behind another car. A chime and an on-screen alert
-      ask you to press the brake while sunnypilot stops the car, and it can only be resumed once the car rolls or you press
-      the gas. This affects ACC with Follow to Stop, which can't hold the car at a standstill. The alert doesn't hold the car
-      either. On PQ platform cars this is still to be tested.
-    visibility:
-    - type: any
-      conditions:
-      - type: capability
-        field: volkswagen_mqb
-        equals: true
-      - type: capability
-        field: volkswagen_pq
-        equals: true
-    enablement:
-    - $ref: '#/macros/longitudinal'
   - key: RainbowMode
     widget: toggle
     title: Tesla Rainbow Mode
