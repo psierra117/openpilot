@@ -165,7 +165,7 @@ class Roads:
     return found
 
   def _heading_from(self, way: int, index: int, step: int, distance: float = 15.) -> float:
-    """Of a road away from a point. Not only its first metres, they often bend"""
+    """Of a road away from a point. Not only its first meters, they often bend"""
     points = self.ways[way].points
     start, i, gone = points[index], index, 0.
     while 0 <= i + step < len(points) and gone < distance:

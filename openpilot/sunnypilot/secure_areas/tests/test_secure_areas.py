@@ -83,10 +83,10 @@ def test_drive_through(areas, kph):
   assert max(p for p in seen if p < 0) > -20 - 3.5 * v and min(p for p in seen if p > 1000) < 1030 + 4 * v
 
 
-@pytest.mark.parametrize("metres,video", [(8, False), (20, True), (40, True)])
-def test_driving_past_the_fence(areas, metres, video):
+@pytest.mark.parametrize("meters,video", [(8, False), (20, True), (40, True)])
+def test_driving_past_the_fence(areas, meters, video):
   gate, v = VideoGate(), 50 / 3.6
-  allowed = [gate.update(1 / HZ, measure(areas, fix(at(-metres, east), bearing=90.), v), v) for east in np.arange(-500., 1500., v / HZ)]
+  allowed = [gate.update(1 / HZ, measure(areas, fix(at(-meters, east), bearing=90.), v), v) for east in np.arange(-500., 1500., v / HZ)]
   assert allowed[13] and allowed[-1] and all(allowed[13:]) == video
 
 
@@ -137,8 +137,8 @@ def test_starts_with_the_last_position(areas, tmp_path):
   assert gate.clearance == pytest.approx(1700, abs=3)
   allowed = past_unknown(gate, 5, 0.)
   assert not allowed[0] and allowed[-1]
-  metres = 20. * sum(past_unknown(gate, 200, 20.)) / HZ
-  assert 1600 < metres <= 1700  # still without GPS: not into the area
+  meters = 20. * sum(past_unknown(gate, 200, 20.)) / HZ
+  assert 1600 < meters <= 1700  # still without GPS: not into the area
   # GPS says something else
   gate = VideoGate(load(areas, tmp_path, at(-2700, 500)))
   assert not any(gate.update(1 / HZ, (0., False), 0.) for _ in range(100)) and gate.in_area
@@ -194,8 +194,8 @@ def test_parked_after_a_long_way_without_gps(areas, tmp_path):
 
 
 def test_without_gps_it_stops_before_the_nearest_area_can_be_reached():
-  metres = 20. * sum(past_unknown(running_gate(1500.), 100, 20.)) / HZ
-  assert 1400 < metres <= 1455
+  meters = 20. * sum(past_unknown(running_gate(1500.), 100, 20.)) / HZ
+  assert 1400 < meters <= 1455
   assert all(past_unknown(running_gate(1500.), 500, 0.))  # standing still, for example in a garage
 
 

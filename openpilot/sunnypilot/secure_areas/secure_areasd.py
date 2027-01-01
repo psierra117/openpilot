@@ -12,7 +12,7 @@ from openpilot.sunnypilot.secure_areas import AREAS_FILE, LAST_CLEARANCE_FILE, a
 from openpilot.sunnypilot.secure_areas.areas import EARTH_M_PER_DEG, Areas
 
 HZ = 4.
-PAUSE_M = 15.  # GPS is a few metres off
+PAUSE_M = 15.  # GPS is a few meters off
 RESUME_M = 25.
 RESUME_S = 3.
 REACTION_S = 2.5  # until encoderd has stopped
