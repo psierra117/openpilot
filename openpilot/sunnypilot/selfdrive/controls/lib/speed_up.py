@@ -127,9 +127,11 @@ class SpeedUp:
     self.active, self._holds, self._lifted_s = True, holds, 0.
 
   def lift(self, sm, a_model: float, a_cruise: float, a_prev: float, curve_offset: float, source,
-           a_roll: float | None = None, junction: bool = False, slows_ahead: Iterable[Slow] = ()) -> float:
+           a_roll: float | None = None, junction: bool = False, slows_ahead: Iterable[Slow] = (),
+           raise_accel: float | None = None) -> float:
     """The model's acceleration, or a higher one towards the set speed. a_roll: the car may roll freely, with this one.
-    junction: the car slows down for one, that counts like the model slowing it down. slows_ahead: where it has to, later"""
+    junction: the car slows down for one, that counts like the model slowing it down. slows_ahead: where it has to, later.
+    raise_accel: instead of the personality's"""
     self._scc_s = self._scc_s + self.dt if source in SCC_SOURCES else 0.
     tight = sm['carState'].vEgo ** 2 * abs(sm['controlsState'].curvature) > LATERAL_ACCEL
     self._since_curve = 0. if self._scc_s >= SCC_S or tight else self._since_curve + self.dt
@@ -144,8 +146,8 @@ class SpeedUp:
       return a_model
     personality = personality_index(sm['selfdriveState'].personality)
     if self.active and not self._over:
-      a = min(RAISE_ACCEL[personality], a_cruise)
-      worth = worth_accel(sm['carState'].vEgo, self._set_speed, slows_ahead, personality)
+      a = min(raise_accel or RAISE_ACCEL[personality], a_cruise)
+      worth = worth_accel(sm['carState'].vEgo, self._set_speed, slows_ahead, personality, raise_accel)
       if worth is not None:
         a = min(a, worth)
     elif a_roll is not None and self._free_s > FELL_S:

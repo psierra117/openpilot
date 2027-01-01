@@ -141,6 +141,15 @@ class LongitudinalPlannerSP:
         slows.append(limit_ahead(self.resolver.get_target_speed(limit), distance, personality))
     return slows
 
+  def rolls_to(self) -> tuple[float, float] | None:
+    """For "Hypermiling in E": the speed for the next lower limit and how far it is, if it's going to count without a question"""
+    limit, distance = self.resolver.ahead.coming
+    if limit <= 0. or self.resolver.ahead.is_higher(limit) or not self.sla.is_enabled:
+      return None
+    if self.early_limit.accepted <= 0. and (not self.sla.is_active or self.resolver.coming_asks):
+      return None
+    return self.resolver.get_target_speed(limit), distance
+
   def _update_pace(self, CS, a_target: float, long_enabled: bool, long_override: bool) -> None:
     target, distance = 0., 0.
     if self.early_limit.accepted > 0.:

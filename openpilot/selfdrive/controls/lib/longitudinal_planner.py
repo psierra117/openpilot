@@ -11,7 +11,7 @@ from openpilot.selfdrive.modeld.constants import ModelConstants
 from openpilot.selfdrive.controls.lib.accel_boost import AccelBoost
 from openpilot.selfdrive.controls.lib.curve_speed import CurveSpeed
 from openpilot.selfdrive.controls.lib.longcontrol import LongCtrlState
-from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import LongitudinalMpc, LongitudinalPlanSource
+from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import LongitudinalMpc, LongitudinalPlanSource, STOP_DISTANCE, get_T_FOLLOW
 from openpilot.selfdrive.controls.lib.longitudinal_mpc_lib.long_mpc import T_IDXS as T_IDXS_MPC
 from openpilot.selfdrive.controls.lib.drive_helpers import CONTROL_N, get_accel_from_plan, should_stop
 from openpilot.selfdrive.car.cruise import V_CRUISE_MAX, V_CRUISE_UNSET
@@ -20,6 +20,7 @@ from openpilot.common.swaglog import cloudlog
 from openpilot.sunnypilot.selfdrive.car.gear_personality import distance_index
 from openpilot.sunnypilot.selfdrive.controls.lib.longitudinal_planner import LongitudinalPlannerSP
 from openpilot.sunnypilot.selfdrive.controls.lib.eco_roll import EcoRoll
+from openpilot.sunnypilot.selfdrive.controls.lib.hypermiling import Hypermiling
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_lock_ext import PlannerHoldSP
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_up import SpeedUp
 
@@ -50,6 +51,7 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
     self.speed_lock = PlannerHoldSP(dt)
     self.speed_up = SpeedUp(dt, Params())
     self.eco_roll = EcoRoll(CP, CP_SP, dt)
+    self.hypermiling = Hypermiling(CP, CP_SP, dt)
 
     self.v_desired_filter = FirstOrderFilter(init_v, 2.0, self.dt)
     self.a_cruise = init_a
@@ -101,8 +103,9 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
 
     # a speed lock has its own rules, and nothing comes back when it ends
     engaged = v_hold is None and sm['carControl'].enabled and v_cruise_initialized and not sm['controlsState'].forceDecel and self.sla.resume_confirms
+    self.hypermiling.start(sm, v_hold is None and not reset_state and not sm['controlsState'].forceDecel)
     pedal = reset_state or sm['carState'].gasPressed
-    self.speed_up.update(sm, engaged, pedal, sm['carState'].brakePressed, v_ego, v_set)
+    self.speed_up.update(sm, engaged, pedal, sm['carState'].brakePressed, v_ego, self.hypermiling.limit(v_set))
 
     self.mpc.set_weights(prev_accel_constraint, personality=personality)
     if self.CP.openpilotLongitudinalControl:
@@ -132,11 +135,17 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
     output_a_target_e2e = sm['modelV2'].action.desiredAcceleration + curve_offset
     output_should_stop_e2e = sm['modelV2'].action.shouldStop
 
-    self.a_cruise = get_cruise_accel(v_cruise, self.v_desired_filter.x, self.a_cruise, prev_output_a_target, self.dt, a_cruise_min)
+    v_cruise_eco = self.hypermiling.limit(v_cruise)
+    self.a_cruise = get_cruise_accel(v_cruise_eco, self.v_desired_filter.x, self.a_cruise, prev_output_a_target, self.dt, a_cruise_min)
     if v_hold is not None:  # speeding up under a speed lock stays gentle
       self.a_cruise = min(self.a_cruise, self.speed_lock.a_max(prev_output_a_target))
-    self.a_cruise = self.eco_roll.update(sm, v_hold is None and not reset_state and not sm['controlsState'].forceDecel, v_ego, v_set, v_cruise,
-                                         self.a_cruise, prev_output_a_target)
+    slow_to = self.rolls_to() if self.hypermiling.active else None
+    follow_distance = get_T_FOLLOW(distance_index(sm)) * v_ego + STOP_DISTANCE if self.hypermiling.active else 0.
+    self.a_cruise = self.hypermiling.update(sm, v_ego, v_cruise, self.a_cruise, prev_output_a_target, follow_distance, slow_to)
+    if slow_to is not None and self.hypermiling.slowing:  # no getting faster downhill before a lower limit
+      v_cruise_eco = min(v_cruise_eco, slow_to[0])
+    self.a_cruise = self.eco_roll.update(sm, v_hold is None and not reset_state and not sm['controlsState'].forceDecel, v_ego,
+                                         self.hypermiling.roll_set_speed(v_set, v_cruise), v_cruise_eco, self.a_cruise, prev_output_a_target)
     cruise_should_stop = should_stop(v_ego, self.a_cruise)
 
     a_junction = self.junctions.update(sm, sm['carControl'].enabled, self.driver_goes_on, prev_output_a_target)
@@ -146,7 +155,7 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
       output_a_target_e2e = self.speed_lock.lift_e2e(sm['modelV2'], output_a_target_e2e, self.a_cruise, v_hold, curve_offset, self.source)
     else:  # nor right after a higher set speed
       output_a_target_e2e = self.speed_up.lift(sm, output_a_target_e2e, self.a_cruise, prev_output_a_target, curve_offset, self.source,
-                                               self.eco_roll.a_roll, a_junction is not None, self.slows_ahead(sm))
+                                               self.eco_roll.a_roll, a_junction is not None, self.slows_ahead(sm), self.hypermiling.raise_accel)
 
     candidates = [(output_a_target_mpc, self.mpc.source, output_should_stop_mpc),
                   (self.a_cruise, LongitudinalPlanSource.cruise, cruise_should_stop),

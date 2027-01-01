@@ -164,6 +164,20 @@ sections:
     enablement:
     - $ref: '#/macros/offroad'
     - $ref: '#/macros/longitudinal'
+  - key: MqbHypermiling
+    widget: toggle
+    title: Hypermiling in E (Experimental)
+    description: Saves fuel while the gear selector is in E. Not faster than 100 km/h (62 mph), also with a higher set speed. Uphill the car gets slower
+      instead of using more gas, down to 80 km/h (50 mph), or 5 % below a lower set speed or limit, and downhill it gets faster again by rolling. Behind
+      another car or a truck it keeps the following distance uphill. It rolls towards lower limits up to 300 m earlier. Includes Coast in E. Watch the
+      traffic behind you, the gas pedal or D ends it.
+    visibility:
+    - type: capability
+      field: volkswagen_mqb
+      equals: true
+    enablement:
+    - $ref: '#/macros/offroad'
+    - $ref: '#/macros/longitudinal'
   - key: JunctionSlowDown
     widget: toggle
     title: Slow Down for Junctions (Experimental)

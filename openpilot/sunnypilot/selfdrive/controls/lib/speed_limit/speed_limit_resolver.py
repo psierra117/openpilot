@@ -78,6 +78,7 @@ class SpeedLimitResolver:
     self.confirm_raise = False
     self._announced = 0.
     self._raise_seen = False
+    self.coming_asks = True  # Speed Limit Assist would ask about the map's next limit
     self.confirm_drop = False  # a large step down has to be confirmed as well
     self._map_limit = 0.  # the last plausible one
 
@@ -192,9 +193,9 @@ class SpeedLimitResolver:
     current = map_data.speedLimit if map_data.speedLimitValid else 0.
     next_limit = map_data.speedLimitAhead if map_data.speedLimitAheadValid else 0.
     current, next_limit = self._plausible_map_limits(current, next_limit)
+    self.coming_asks = self._needs_confirmation(sm['carState'].vCruiseCluster, next_limit)
     limit, distance = self.ahead.update(self.v_ego, current, next_limit, map_data.speedLimitAheadDistance, map_updated,
-                                        self.get_target_speed, sm['selfdriveState'].personality,
-                                        self._needs_confirmation(sm['carState'].vCruiseCluster, next_limit))
+                                        self.get_target_speed, sm['selfdriveState'].personality, self.coming_asks)
     self.limit_solutions[SpeedLimitSource.map] = limit
     self.distance_solutions[SpeedLimitSource.map] = distance
 

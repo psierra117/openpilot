@@ -161,3 +161,20 @@ def test_the_car_controller():
     parser.update([(i * 10_000_000 + 1, msgs)])
     seen.append(parser.vl["ACC_07"]["ACC_Freilauf_Info"])
   assert seen[40] == 2 and set(seen[60:150]) == {0} and set(seen[155:]) == {2}
+
+
+def test_hypermiling_rolls_above_100_not_above_the_set_speed():
+  flags = VolkswagenFlagsSP.ECO_COASTING | VolkswagenFlagsSP.HYPERMILING
+  assert not any(coast([0.] * 100, flags=flags, v=104 / 3.6, percent=-4., set_speed=130 / 3.6))
+  assert any(coast([0.] * 100, v=104 / 3.6, percent=-4., set_speed=130 / 3.6))
+
+
+@pytest.mark.parametrize("keys,flags", [((), 0), (("MqbEcoCoasting",), 1), (("MqbHypermiling",), 5), (("MqbEcoCoasting", "MqbHypermiling"), 5)])
+def test_hypermiling_also_coasts(keys, flags):
+  params = Params()
+  for key in ("MqbEcoCoasting", "MqbHypermiling"):
+    params.put_bool(key, key in keys, block=True)
+  for long in (True, False):
+    CP_SP = structs.CarParamsSP()
+    _initialize_eco_coasting(car.CarParams(brand="volkswagen", openpilotLongitudinalControl=long), CP_SP, params)
+    assert CP_SP.flags == (flags if long else 0)
