@@ -327,6 +327,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"MqbManualGearPausesSteering", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"MqbPersonalityFromGear", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"MqbSeparateDistanceButtons", {PERSISTENT | BACKUP, BOOL, "0"}},
+    {"MqbSpeedUp", {PERSISTENT | BACKUP, BOOL, "1"}},
 
     // Torque lateral control custom params
     {"CustomTorqueParams", {PERSISTENT | BACKUP , BOOL}},

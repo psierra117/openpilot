@@ -5,6 +5,7 @@ import openpilot.cereal.messaging as messaging
 from opendbc.car.interfaces import ACCEL_MIN, ACCEL_MAX
 from openpilot.common.constants import CV
 from openpilot.common.filter_simple import FirstOrderFilter
+from openpilot.common.params import Params
 from openpilot.common.realtime import DT_MDL
 from openpilot.selfdrive.modeld.constants import ModelConstants
 from openpilot.selfdrive.controls.lib.accel_boost import AccelBoost
@@ -47,7 +48,7 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
     self.accel_boost = AccelBoost()
     self.curve_speed = CurveSpeed(dt)
     self.speed_lock = PlannerHoldSP(dt)
-    self.speed_up = SpeedUp(dt)
+    self.speed_up = SpeedUp(dt, Params())
     self.eco_roll = EcoRoll(CP, CP_SP, dt)
 
     self.v_desired_filter = FirstOrderFilter(init_v, 2.0, self.dt)

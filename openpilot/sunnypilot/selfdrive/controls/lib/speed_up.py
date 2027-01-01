@@ -1,4 +1,4 @@
-"""Speed up to a raised set speed, with the MQB stock ACC buttons.
+"""Speed-Up Helper (MqbSpeedUp): speed up to a raised set speed, with the MQB stock ACC buttons.
 
 The driving model doesn't know the set speed. After a higher speed limit or +/RESUME it mostly goes on at about the old speed,
 and the lowest acceleration wins. Here its mild holding back is lifted, up to a steady acceleration that depends on the driving
@@ -15,12 +15,15 @@ import numpy as np
 
 from openpilot.cereal import custom
 from openpilot.common.constants import CV
+from openpilot.common.params import Params
 from openpilot.common.realtime import DT_MDL
 from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.modeld.constants import ModelConstants
+from openpilot.sunnypilot import PARAMS_UPDATE_PERIOD
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.speed_limit_ahead import RAISE_ACCEL, Personality, personality_index
 
 LongitudinalPlanSource = custom.LongitudinalPlanSP.LongitudinalPlanSource
+PARAM = "MqbSpeedUp"
 SCC_SOURCES = (LongitudinalPlanSource.sccVision, LongitudinalPlanSource.sccMap)
 
 JERK = {Personality.relaxed: 0.6, Personality.standard: 0.6, Personality.aggressive: 1.0}  # m/s^3
@@ -46,8 +49,11 @@ STOP_V = 0.3  # m/s
 
 
 class SpeedUp:
-  def __init__(self, dt: float = DT_MDL):
+  def __init__(self, dt: float = DT_MDL, params: Params | None = None):
     self.dt = dt
+    self._params = params  # without them it's always on
+    self._enabled = True
+    self._frame = 0
     self.active = False
     self._engaged = False
     self._raised = False  # since cruise was turned on or the set speed raised, also while on the gas pedal
@@ -70,8 +76,16 @@ class SpeedUp:
       cloudlog.event("speed_up", why=why, lifted_s=round(self._lifted_s, 1))
     self.active = False
 
+  def _read_params(self) -> None:
+    if self._params is not None and self._frame % int(PARAMS_UPDATE_PERIOD / self.dt) == 0:
+      self._enabled = bool(self._params.get(PARAM, return_default=True))
+      if not self._enabled:
+        self._end("off")
+    self._frame += 1
+
   def update(self, sm, engaged: bool, pedal: bool, brake: bool, v_ego: float, set_speed: float) -> None:
     """Every planner cycle. pedal: the driver controls the speed. set_speed in m/s"""
+    self._read_params()
     radar = sm['radarState']
     self._since_lead = 0. if radar.leadOne.present or radar.leadTwo.present else self._since_lead + self.dt
     raised = engaged and (set_speed > self._set_speed + 0.1 or not self._engaged)
@@ -103,6 +117,8 @@ class SpeedUp:
       self._blocked_s = self._v_before = self._v_reason = 0.
 
   def _start(self, holds: bool = False) -> None:
+    if not self._enabled:
+      return
     self.active, self._holds, self._lifted_s = True, holds, 0.
 
   def lift(self, sm, a_model: float, a_cruise: float, a_prev: float, curve_offset: float, source,
