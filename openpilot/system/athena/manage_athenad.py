@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 
 import time
+from collections.abc import Callable
 from multiprocessing import Process
 
 from openpilot.common.params import Params
@@ -8,20 +9,21 @@ from openpilot.system.manager.process import launcher
 from openpilot.common.swaglog import cloudlog
 from openpilot.common.hardware import HARDWARE
 from openpilot.common.version import get_build_metadata
+from openpilot.sunnypilot.local_connect import comma_connect_chosen
 
 ATHENA_MGR_PID_PARAM = "AthenadPid"
 CHECK_ENABLED_S = 5
 
 
 def main():
-  manage_athenad("DongleId", ATHENA_MGR_PID_PARAM, 'athenad', 'openpilot.system.athena.athenad', enabled_param="CommaConnectEnabled")
+  manage_athenad("DongleId", ATHENA_MGR_PID_PARAM, 'athenad', 'openpilot.system.athena.athenad', is_enabled=comma_connect_chosen)
 
 
-def manage_athenad(dongle_id_param, pid_param, process_name, target, enabled_param=None):
+def manage_athenad(dongle_id_param, pid_param, process_name, target, is_enabled: Callable[[Params], bool] | None = None):
   params = Params()
 
   def enabled() -> bool:
-    return enabled_param is None or params.get_bool(enabled_param)
+    return is_enabled is None or is_enabled(params)
 
   dongle_id = params.get(dongle_id_param)
   build_metadata = get_build_metadata()

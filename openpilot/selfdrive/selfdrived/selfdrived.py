@@ -27,6 +27,7 @@ from openpilot.selfdrive.selfdrived.alertmanager import AlertManager, set_offroa
 from openpilot.common.version import get_build_metadata
 from openpilot.common.hardware import HARDWARE
 
+from openpilot.sunnypilot.local_connect import Service, get_service
 from openpilot.sunnypilot.mads.mads import ModularAssistiveDrivingSystem
 from openpilot.sunnypilot import get_sanitize_int_param
 from openpilot.sunnypilot.selfdrive.car.car_specific import CarSpecificEventsSP
@@ -258,7 +259,7 @@ class SelfdriveD:
     # Check for user bookmark press
     if self.sm.updated['userBookmark']:
       prime_type = self.params.get("PrimeType")
-      paired = prime_type is not None and int(prime_type) >= 0
+      paired = (prime_type is not None and int(prime_type) >= 0) or get_service(self.params) == Service.local
       self.events.add(EventName.userBookmark if paired else EventName.userBookmarkNotPaired)
 
     # Don't add any more events while in dashcam mode

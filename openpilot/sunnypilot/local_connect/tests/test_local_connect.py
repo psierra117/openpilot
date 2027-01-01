@@ -1,0 +1,282 @@
+import json
+import os
+
+import pytest
+
+from openpilot.common.params import Params
+from openpilot.sunnypilot.local_connect import Service, comma_connect_chosen, get_service, held_back, hold_back, migrate
+from openpilot.sunnypilot.local_connect import local_uploader
+from openpilot.sunnypilot.local_connect.client import ServerError, WrongServer, directly_connected, pairing_code, parse_address
+from openpilot.sunnypilot.local_connect.local_uploader import LocalUploader, unsent
+from openpilot.sunnypilot.sunnylink.athena.params_guard import is_local_param
+from openpilot.system.loggerd.uploader import Uploader
+from openpilot.system.manager.process_config import managed_processes
+
+HEADER = "Iface Destination Gateway Flags RefCnt Use Metric Mask MTU Window IRTT\n"
+HOME = HEADER + "wlan0 00000000 0100000A 0003 0 0 600 00000000 0 0 0\nwlan0 0000000A 00000000 0001 0 0 600 00FFFFFF 0 0 0\n"
+ADDRESS = "10.0.0.10"
+NOW = 2e9
+
+
+@pytest.fixture
+def params():
+  p = Params()
+  for key in ("ConnectService", "CommaConnectEnabled", "CommaConnectPaused", "LocalConnectAddress", "LocalConnectPairing", "LocalConnectStatus"):
+    p.remove(key)
+  return p
+
+
+def make(root, *files, age=1000.):
+  for file in files:
+    path = root / file
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"x" * 10)
+    os.utime(path, (NOW - age, NOW - age))
+
+
+def comma_files(root):
+  uploader = Uploader("dongle", str(root))
+  return sorted(key for _, key, _ in uploader.list_upload_files(False))
+
+
+@pytest.mark.parametrize("old,service", [(None, Service.comma), (True, Service.comma), (False, Service.off)])
+def test_old_setting_is_kept(params, old, service):
+  if old is not None:
+    params.put_bool("CommaConnectEnabled", old, block=True)
+  assert get_service(params) == service
+  migrate(params)
+  assert params.get("ConnectService") == service
+  params.put("ConnectService", 1, block=True)
+  migrate(params)
+  assert get_service(params) == Service.local
+
+
+def test_unknown_service_uploads_nothing(params):
+  params.put("ConnectService", 7, block=True)
+  assert get_service(params) == Service.off
+
+
+def test_processes(params):
+  for service in Service:
+    params.put("ConnectService", int(service), block=True)
+    params.put_bool("OnroadUploads", True, block=True)
+    runs = {name: [managed_processes[name].should_run(started, params, None) for started in (True, False)] for name in ("uploader", "local_uploader")}
+    assert runs["uploader"] == [service == Service.comma] * 2
+    assert runs["local_uploader"] == [False, service == Service.local]  # never while driving
+
+
+@pytest.mark.parametrize("service", [Service.local, Service.off])
+def test_drives_are_held_back_from_comma(params, tmp_path, service):
+  make(tmp_path, "00000001--a--0/qlog.zst", "boot/1.zst")
+  params.put("ConnectService", int(service), block=True)
+  assert not comma_connect_chosen(params)
+  assert not params.get_bool("CommaConnectEnabled")  # for an older version
+  make(tmp_path, "00000002--a--0/qlog.zst", "00000002--a--1/rlog.zst.lock", "boot/2.zst")
+
+  params.put("ConnectService", 0, block=True)
+  hold_back(params, str(tmp_path))
+  assert comma_connect_chosen(params) and params.get_bool("CommaConnectEnabled")
+  (tmp_path / "00000002--a--1/rlog.zst.lock").unlink()
+  make(tmp_path, "00000002--a--1/qlog.zst", "00000003--a--0/qlog.zst", "boot/3.zst")  # the first one was switched in between
+  assert comma_files(tmp_path) == ["00000003--a--0/qlog.zst", "boot/3.zst"]
+  hold_back(params, str(tmp_path))  # the next start
+  assert comma_files(tmp_path) == ["00000003--a--0/qlog.zst", "boot/3.zst"]
+
+
+def test_nothing_is_held_back_with_comma_connect(params, tmp_path):
+  make(tmp_path, "00000001--a--0/qlog.zst")
+  params.put("ConnectService", 0, block=True)
+  assert comma_connect_chosen(params)
+  hold_back(params, str(tmp_path))
+  assert comma_files(tmp_path) == ["00000001--a--0/qlog.zst"]
+
+
+def test_hold_back_goes_on_after_an_error(params, tmp_path, monkeypatch):
+  make(tmp_path, *(f"0000000{i}--a--0/qlog.zst" for i in range(4)))
+  params.put("ConnectService", 2, block=True)
+  comma_connect_chosen(params)
+  import openpilot.sunnypilot.local_connect as module
+  real, calls = module.setxattr, []
+
+  def broken(*args):
+    calls.append(args)
+    if len(calls) == 2:
+      raise OSError(5, "broken")
+    real(*args)
+  monkeypatch.setattr(module, "setxattr", broken)
+  with pytest.raises(OSError):
+    hold_back(params, str(tmp_path))
+  assert params.get_bool("CommaConnectPaused")
+  hold_back(params, str(tmp_path))
+  assert all(held_back(str(p)) for p in tmp_path.iterdir()) and not params.get_bool("CommaConnectPaused")
+
+
+@pytest.mark.parametrize("text,result", [
+  ("10.0.0.10", ("10.0.0.10", 8448)), (" 10.0.0.10:9000 ", ("10.0.0.10", 9000)), ("", None), ("nas", None), ("10.0.0", None), ("8.8.8.8", None),
+  ("127.0.0.1", None), ("169.254.1.1", None), ("10.0.0.10:0", None), ("10.0.0.10:x", None), ("0.0.0.0", None),
+])
+def test_address(text, result):
+  assert parse_address(text) == result
+
+
+@pytest.mark.parametrize("routes,at_home", [
+  (HOME, True),
+  (HEADER + "wlan0 00000000 0100000A 0003 0 0 600 00000000 0 0 0\n", False),  # behind the gateway
+  (HOME.replace("wlan0", "wwan0"), False),
+  (HOME + "tun0 0A00000A 00000000 0005 0 0 0 FFFFFFFF 0 0 0\n", False),  # a VPN
+  (HEADER, False),
+])
+def test_only_in_the_own_network(routes, at_home):
+  assert directly_connected(ADDRESS, routes) is at_home
+
+
+def test_order(tmp_path):
+  names = ("fcamera.hevc", "qcamera.ts", "rlog.zst", "qlog.zst")
+  make(tmp_path, *(f"{seg}/{n}" for seg in ("00000002--b--0", "00000001--z--10", "00000001--z--2") for n in names), "boot/1.zst")
+  found = [f"{folder}/{name}" for folder, name, _ in unsent(str(tmp_path), NOW)]
+  drive = ["qlog.zst", "rlog.zst", "qcamera.ts", "fcamera.hevc"]
+  assert found == [f"{seg}/{n}" for seg in ("00000001--z--2", "00000001--z--10", "00000002--b--0") for n in drive] + ["boot/1.zst"]
+
+
+def test_unfinished_files_wait(tmp_path):
+  make(tmp_path, "00000001--a--0/qlog.zst", "00000001--a--1/qlog.zst")
+  make(tmp_path, "00000001--a--0/rlog.lock", age=30.)
+  make(tmp_path, "00000001--a--1/rlog.zst", age=10.)
+  assert [(f, n) for f, n, _ in unsent(str(tmp_path), NOW)] == [("00000001--a--1", "qlog.zst")]
+  assert len(list(unsent(str(tmp_path), NOW + 600.))) == 3  # the lock is left over, and it is not sent itself
+
+
+class FakeClient:
+  confirmed, error, sent, marked = True, None, [], []
+
+  def __init__(self, pairing):
+    self.pairing = pairing
+
+  def close(self):
+    pass
+
+  def pair(self):
+    if isinstance(self.error, WrongServer):
+      raise self.error
+    return self.confirmed
+
+  def bookmark(self, folder):
+    self.marked.append(folder)
+
+  def upload(self, folder, name, path):
+    if self.error is not None:
+      raise self.error
+    self.sent.append(f"{folder}/{name}")
+
+
+@pytest.fixture
+def uploader(params, tmp_path, monkeypatch):
+  monkeypatch.setattr(FakeClient, "sent", [])
+  monkeypatch.setattr(FakeClient, "marked", [])
+  monkeypatch.setattr(local_uploader, "pairing_code", lambda p: "1234 5678")
+  (tmp_path / "routes").write_text(HOME)
+  root = tmp_path / "drives"
+  make(root, "00000001--a--0/qlog.zst", "00000001--a--0/rlog.zst")
+  params.put("LocalConnectAddress", ADDRESS, block=True)
+  made = []
+
+  def pairing(address):
+    made.append(address)
+    return {"address": address, "cert": "c", "key": f"{len(made):064x}"}
+  u = LocalUploader(params, str(root), FakeClient, pairing, str(tmp_path / "routes"))
+  u.made = made  # ty: ignore[missing-attribute]
+  return u
+
+
+def status(params):
+  return params.get("LocalConnectStatus")
+
+
+def test_sends_everything_once(uploader, params):
+  assert uploader.step(True, False, NOW) == 0.
+  assert status(params) == "2 files left"
+  uploader.step(True, False, NOW)
+  assert uploader.step(True, False, NOW) > 0. and status(params) == "All drives sent"
+  assert FakeClient.sent == ["00000001--a--0/qlog.zst", "00000001--a--0/rlog.zst"]
+
+
+@pytest.mark.parametrize("wifi,metered,routes", [(False, False, HOME), (True, True, HOME), (True, False, HEADER)])
+def test_nothing_away_from_home(uploader, params, tmp_path, wifi, metered, routes):
+  (tmp_path / "routes").write_text(routes)
+  uploader.step(wifi, metered, NOW)
+  assert not uploader.made and not FakeClient.sent and status(params) == "Not in home Wi-Fi"
+
+
+def test_waits_for_the_confirmation(uploader, params, monkeypatch):
+  monkeypatch.setattr(FakeClient, "confirmed", False)
+  uploader.step(True, False, NOW)
+  assert status(params) == "Code 1234 5678" and not FakeClient.sent
+  monkeypatch.setattr(FakeClient, "confirmed", True)
+  uploader.step(True, False, NOW)
+  assert len(FakeClient.sent) == 1 and len(uploader.made) == 1
+
+
+def test_never_pairs_with_another_server_by_itself(uploader, params, monkeypatch):
+  uploader.step(True, False, NOW)
+  uploader._forget_client()
+  monkeypatch.setattr(FakeClient, "error", WrongServer())
+  for _ in range(3):
+    uploader.step(True, False, NOW)
+  assert len(uploader.made) == 1 and status(params) == "Wrong server"
+  params.remove("LocalConnectPairing")  # that's what entering it does
+  monkeypatch.setattr(FakeClient, "error", None)
+  uploader.step(True, False, NOW)
+  assert len(uploader.made) == 2 and len(FakeClient.sent) == 2
+
+
+@pytest.mark.parametrize("error,text", [(ServerError(507), "Server is full"), (ServerError(403), "Refused by server"), (OSError(), "Server not found")])
+def test_errors_keep_the_file(uploader, params, monkeypatch, error, text):
+  monkeypatch.setattr(FakeClient, "error", error)
+  assert uploader.step(True, False, NOW) > 0. and status(params) == text
+  monkeypatch.setattr(FakeClient, "error", None)
+  uploader.step(True, False, NOW)
+  assert FakeClient.sent == ["00000001--a--0/qlog.zst"]
+
+
+def test_a_refused_file_does_not_block_the_others(uploader, params, monkeypatch):
+  monkeypatch.setattr(FakeClient, "error", ServerError(422))
+  uploader.step(True, False, NOW)
+  monkeypatch.setattr(FakeClient, "error", None)
+  uploader.step(True, False, NOW)
+  uploader.step(True, False, NOW)
+  assert status(params) == "1 file refused"  # not that everything was sent
+  uploader.step(True, False, NOW + 601.)
+  assert FakeClient.sent == ["00000001--a--0/rlog.zst", "00000001--a--0/qlog.zst"]
+
+
+def test_address_and_key_stay_on_the_device():
+  from openpilot.common.params import ParamKeyFlag
+  backup = {k.decode() for k in Params().all_keys(ParamKeyFlag.BACKUP)}
+  for key in ("LocalConnectAddress", "LocalConnectPairing", "LocalConnectStatus"):
+    assert is_local_param(key) and key not in backup
+  assert "LocalConnect" not in json.dumps(json.load(open(os.path.join(os.path.dirname(__file__), "../../sunnylink/settings_ui.json"))))
+
+
+def test_pairing_code():
+  cert = "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n"
+  first, second = (pairing_code({"cert": cert, "key": f"{i:064x}"}) for i in (1, 2))
+  assert first != second and len(first) == 9
+
+
+def test_stale_locks_are_removed_anywhere(uploader, tmp_path):
+  make(tmp_path / "drives", "00000001--a--0/rlog.lock", "00000001--a--1/rlog.lock", age=301.)
+  make(tmp_path / "drives", "00000001--a--2/rlog.lock", age=299.)
+  uploader.step(False, False, NOW)
+  assert [p.parent.name for p in (tmp_path / "drives").rglob("*.lock")] == ["00000001--a--2"]
+
+
+def test_bookmarks_go_first_and_are_reported_once(uploader, params, tmp_path):
+  root = tmp_path / "drives"
+  make(root, *(f"00000002--b--{i}/qlog.zst" for i in range(8)))
+  os.setxattr(root / "00000002--b--5", "user.preserve", b"1")
+  uploader.step(True, False, NOW)
+  assert FakeClient.marked == ["00000002--b--5"]
+  while status(params) != "All drives sent":
+    uploader.step(True, False, NOW)
+  assert FakeClient.marked == ["00000002--b--5"]
+  assert [f.split("/")[0][-4:] for f in FakeClient.sent] == ["b--3", "b--4", "b--5", "b--6", "a--0", "a--0", "b--0", "b--1", "b--2", "b--7"]

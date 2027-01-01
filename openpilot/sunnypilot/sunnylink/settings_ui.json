@@ -1704,10 +1704,24 @@
               "title": "Quiet Mode"
             },
             {
-              "key": "CommaConnectEnabled",
-              "widget": "toggle",
-              "title": "comma connect",
-              "description": "Uploads drives and logs to comma and keeps a connection to its servers. When off, drives are still recorded on the device. Turned on again, it also uploads the drives still on the device."
+              "key": "ConnectService",
+              "widget": "multiple_button",
+              "title": "Connect Service",
+              "description": "comma connect uploads drives and logs to comma and keeps a connection to its servers. local connect sends them to your own server in your home network instead, enter its address on the comma four. With Off they stay on the device. Drives recorded with local connect or Off are not uploaded to comma later.",
+              "options": [
+                {
+                  "value": 0,
+                  "label": "comma connect"
+                },
+                {
+                  "value": 1,
+                  "label": "local connect"
+                },
+                {
+                  "value": 2,
+                  "label": "Off"
+                }
+              ]
             },
             {
               "key": "OnroadUploads",
