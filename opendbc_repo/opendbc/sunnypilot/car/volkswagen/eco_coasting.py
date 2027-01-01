@@ -2,7 +2,7 @@
 
 Without cruise the car opens the clutch in E when the driver lets go of the gas. With cruise the stock ACC and openpilot don't
 allow it. Here it's allowed while the car, rolling freely on this slope, is at least about as fast as cruise wants it, and not
-more than 3 % above the set speed. This only allows it, the car decides. It doesn't when the engine says no, for example while
+more than 3 % above the set speed. The gearbox is asked to, but the car decides. It doesn't when the engine says no, for example while
 the particle filter is regenerated.
 
 How the car rolls also depends on the load, the tires and the wind. The difference to the measured car is learned on every drive

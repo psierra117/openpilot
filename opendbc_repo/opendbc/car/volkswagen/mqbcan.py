@@ -102,7 +102,6 @@ def create_acc_accel_control(packer, bus, acc_type, acc_enabled, accel, acc_cont
     "ACC_pos_Sollbeschl_Grad_02": 4.0 if acc_enabled else 0,  # TODO: dynamic adjustment of jerk limits
     "ACC_Anfahren": starting,
     "ACC_Anhalten": stopping,
-    "ACC_Freilaufstrategie_TSK": acc_enabled and coasting,  # an experiment, the stock ACC was never seen sending it
   }
   commands.append(packer.make_can_msg("ACC_06", bus, acc_06_values))
 
@@ -118,6 +117,7 @@ def create_acc_accel_control(packer, bus, acc_type, acc_enabled, accel, acc_cont
   acc_07_values = {
     "ACC_Anhalteweg": 0.3 if stopping else 20.46,  # Distance to stop (stopping coordinator handles terminal roll-out)
     "ACC_Freilauf_Info": 2 if acc_enabled and not coasting else 0,  # 0: the gearbox may open the clutch
+    "ACC_Freilauf_Anf": acc_enabled and coasting,  # an experiment: asks the gearbox to coast, the stock ACC was never seen sending it
     "ACC_Folgebeschl": 3.02,  # Not using secondary controller accel unless and until we understand its impact
     "ACC_Sollbeschleunigung_02": accel if acc_enabled else 3.01,
     "ACC_Anforderung_HMS": acc_hold_type,
