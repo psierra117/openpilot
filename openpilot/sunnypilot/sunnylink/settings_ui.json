@@ -2171,7 +2171,7 @@
               "key": "MqbCoastPausesCruise",
               "widget": "toggle",
               "title": "Pause Cruise to Coast (Experimental)",
-              "description": "Part of Hypermiling in E. While the car may roll, the car's own cruise control is switched to standby, because the gearbox keeps the clutch closed while it's active. openpilot stays engaged. The cruise symbol in the cluster may go out meanwhile. Cruise is active again as soon as there's a car ahead or the car has to brake. Braking can then start up to 0.4 s later.",
+              "description": "Part of Hypermiling in E. While the car may roll, the car's own cruise control is switched to standby, because the gearbox keeps the clutch closed while it's active. openpilot stays engaged. The cruise symbol in the cluster may go out meanwhile. Cruise is active again as soon as there's a car ahead or the car has to brake. Braking can then start up to 0.7 s later.",
               "visibility": [
                 {
                   "type": "capability",
