@@ -17,7 +17,7 @@ go to the old one.
 """
 import os
 import time
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 
 from openpilot.cereal import log
 import openpilot.cereal.messaging as messaging
@@ -56,6 +56,16 @@ def rank(name: str) -> int:
 
 def count(files: list) -> str:
   return f"{len(files)} file{'' if len(files) == 1 else 's'}"
+
+
+def total_size(paths: Iterable[str]) -> int:
+  size = 0
+  for path in paths:
+    try:
+      size += os.path.getsize(path)
+    except OSError:  # deleted meanwhile
+      pass
+  return size
 
 
 def bookmarks(root: str) -> list[str]:
@@ -340,6 +350,7 @@ class LocalUploader:
 
     waiting = list(unsent(self._root, now))
     files = [f for f in waiting if self._skipped.get(f[2], 0.) <= now]
+    self._client.progress(len(files), total_size(path for _, _, path in files))
     if not files:
       self._show(f"{count(waiting)} refused" if waiting else "All drives sent")
       return IDLE_S

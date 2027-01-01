@@ -122,6 +122,7 @@ class Client:
     self._context.check_hostname = False  # the certificate itself is checked
     self._context.load_verify_locations(cadata=pairing["cert"])
     self._connection: http.client.HTTPSConnection | None = None
+    self._tells_progress = True
 
   def close(self) -> None:
     if self._connection is not None:
@@ -158,6 +159,17 @@ class Client:
   def bookmark(self, folder: str) -> None:
     """The server keeps this minute and the ones around it when it makes room"""
     self._request("POST", "/v1/bookmark?" + urlencode({"folder": folder}))
+
+  def progress(self, files: int, size: int) -> None:
+    """What is left to send, for the server's page. An older server doesn't know this and is only asked once"""
+    if not self._tells_progress:
+      return
+    try:
+      self._request("POST", "/v1/progress?" + urlencode({"files": files, "bytes": size}))
+    except ServerError as e:
+      if e.status not in (400, 404):
+        raise
+      self._tells_progress = False
 
   def upload(self, folder: str, name: str, path: str) -> None:
     """Returns once the server has the whole file and checked it"""

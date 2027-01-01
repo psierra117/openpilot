@@ -7,7 +7,7 @@ import pytest
 
 from openpilot.common.params import Params
 from openpilot.sunnypilot.local_connect import Service, comma_connect_chosen, get_service, held_back, hold_back, migrate
-from openpilot.sunnypilot.local_connect import local_uploader
+from openpilot.sunnypilot.local_connect import client, local_uploader
 from openpilot.sunnypilot.local_connect.client import ServerError, WrongServer, directly_connected, find_servers, hosts_at_home, pairing_code, parse_address
 from openpilot.sunnypilot.local_connect.local_uploader import LocalUploader, unsent
 from openpilot.sunnypilot.sunnylink.athena.params_guard import BLOCKED_PARAMS, is_local_param
@@ -24,7 +24,7 @@ NOW = 2e9
 def params():
   p = Params()
   for key in ("ConnectService", "CommaConnectEnabled", "CommaConnectPaused", "LocalConnectAddress", "LocalConnectPairing",
-              "LocalConnectCandidate", "ConnectSyncStatus", "ConnectPairingStatus", "ConnectPairNewServer"):
+              "LocalConnectCandidate", "ConnectSyncStatus", "ConnectPairingStatus", "ConnectPairNewServer", "PrimeType"):
     p.remove(key)
   return p
 
@@ -150,7 +150,7 @@ def test_unfinished_files_wait(tmp_path):
 
 
 class FakeClient:
-  confirmed, error, sent, marked, servers = True, None, [], [], []
+  confirmed, error, sent, marked, servers, left = True, None, [], [], [], []
 
   def __init__(self, pairing):
     self.pairing = pairing
@@ -166,6 +166,9 @@ class FakeClient:
   def bookmark(self, folder):
     self.marked.append(folder)
 
+  def progress(self, files, size):
+    self.left.append((files, size))
+
   def upload(self, folder, name, path):
     if self.error is not None:
       raise self.error
@@ -178,6 +181,7 @@ def uploader(params, tmp_path, monkeypatch):
   monkeypatch.setattr(FakeClient, "sent", [])
   monkeypatch.setattr(FakeClient, "marked", [])
   monkeypatch.setattr(FakeClient, "servers", [])
+  monkeypatch.setattr(FakeClient, "left", [])
   monkeypatch.setattr(local_uploader, "pairing_code", lambda p: "1234 5678")
   (tmp_path / "routes").write_text(HOME)
   root = tmp_path / "drives"
@@ -208,6 +212,49 @@ def test_sends_everything_once(uploader, params):
   uploader.step(True, False, NOW)
   assert uploader.step(True, False, NOW) > 0. and status(params) == "All drives sent"
   assert FakeClient.sent == ["00000001--a--0/qlog.zst", "00000001--a--0/rlog.zst"]
+
+
+def test_tells_what_is_left(uploader, tmp_path):
+  (tmp_path / "drives/00000001--a--0/qlog.zst").write_bytes(b"12345")
+  os.utime(tmp_path / "drives/00000001--a--0/qlog.zst", (NOW - 1000, NOW - 1000))
+  rest = (tmp_path / "drives/00000001--a--0/rlog.zst").stat().st_size
+  for _ in range(3):
+    uploader.step(True, False, NOW)
+  assert FakeClient.left == [(2, 5 + rest), (1, rest), (0, 0)]
+
+
+@pytest.mark.parametrize("status", [404, 400])
+def test_an_older_server_is_asked_for_progress_only_once(monkeypatch, status):
+  asked = []
+
+  def refuse(self, method, path, *args):
+    asked.append(path)
+    raise ServerError(status)
+  monkeypatch.setattr(client.Client, "_request", refuse)
+  monkeypatch.setattr(client.ssl.SSLContext, "load_verify_locations", lambda *args, **kwargs: None)
+  c = client.Client({"address": ADDRESS, "cert": "", "key": "0" * 64})
+  c.progress(2, 10)
+  c.progress(1, 5)
+  assert len(asked) == 1
+
+
+@pytest.mark.parametrize("service, comma_paired, server_paired, text", [
+  (Service.comma, False, True, "comma connect"), (Service.comma, True, False, ""),
+  (Service.local, False, True, ""), (Service.local, True, False, "local connect server"), (Service.off, False, False, "")])
+def test_reminder_to_pair(params, monkeypatch, service, comma_paired, server_paired, text):
+  from openpilot.selfdrive.ui.lib import prime_state
+  shown = []
+  monkeypatch.setattr(prime_state, "set_offroad_alert", lambda name, on, extra: shown.append((name, on, extra)))
+  params.put("PrimeType", 0 if comma_paired else -1, block=True)
+  params.put("ConnectService", int(service), block=True)
+  if server_paired:
+    params.put("LocalConnectPairing", {"address": ADDRESS, "cert": "c", "key": "k"}, block=True)
+  state = prime_state.PrimeState()
+  (name, on, extra), = shown
+  assert name == "Offroad_Pairing" and on == bool(text) and text in extra
+  params.put("ConnectService", int(Service.off), block=True)  # chosen later
+  state._remind_of_pairing()
+  assert not shown[-1][1]
 
 
 @pytest.mark.parametrize("wifi,metered,routes", [(False, False, HOME), (True, True, HOME), (True, False, HEADER)])

@@ -11,6 +11,13 @@ from openpilot.common.swaglog import cloudlog
 from openpilot.system.athena.registration import UNREGISTERED_DONGLE_ID
 from openpilot.selfdrive.ui.lib.api_helpers import get_token
 from openpilot.selfdrive.selfdrived.alertmanager import set_offroad_alert
+from openpilot.sunnypilot.local_connect import PAIRING_PARAM, Service, get_service
+
+
+PAIRING_TEXTS = {
+  Service.comma: "Pair your device with comma connect to view recent drives and bookmarked routes.",
+  Service.local: "Pair your device with your local connect server. Tap for a QR code that shows how to set one up.",
+}
 
 
 class PrimeType(IntEnum):
@@ -46,10 +53,20 @@ class PrimeState:
     self._commacare = False
     self._onroad_fetch_window_start = float('-inf')
 
-    set_offroad_alert("Offroad_Pairing", self.prime_type <= PrimeType.UNPAIRED)
+    self._reminder: str | None = None
+    self._remind_of_pairing()
 
     self._running = False
     self._thread = None
+
+  def _remind_of_pairing(self) -> None:
+    """With the chosen service. Without one there is nothing to pair"""
+    service = get_service(self._params)
+    paired = self._params.get(PAIRING_PARAM) is not None if service == Service.local else self.prime_type > PrimeType.UNPAIRED
+    reminder = "" if paired else PAIRING_TEXTS.get(service, "")
+    if reminder != self._reminder:
+      self._reminder = reminder
+      set_offroad_alert("Offroad_Pairing", bool(reminder), reminder)
 
   def _load_initial_state(self) -> PrimeType:
     prime_type_str = os.getenv("PRIME_TYPE") or self._params.get("PrimeType")
@@ -121,7 +138,7 @@ class PrimeState:
         self.prime_type = prime_type
         self._params.put("PrimeType", int(prime_type))
         cloudlog.info(f"Prime type updated to {prime_type}")
-        set_offroad_alert("Offroad_Pairing", self.prime_type <= PrimeType.UNPAIRED)
+        self._remind_of_pairing()
 
   def set_provider(self, provider: Provider | None, email: str | None):
     with self._lock:
@@ -163,6 +180,8 @@ class PrimeState:
     from openpilot.selfdrive.ui.ui_state import ui_state, device
     while self._running:
       # without comma power the device is only on while onroad, so also check after the device panel is shown
+      with self._lock:
+        self._remind_of_pairing()  # another service may have been chosen
       in_onroad_fetch_window = time.monotonic() - self._onroad_fetch_window_start < self.ONROAD_FETCH_WINDOW
       if device._awake and (not ui_state.started or in_onroad_fetch_window):
         self._fetch_prime_status()
