@@ -9,7 +9,7 @@ from opendbc.car.volkswagen.carcontroller import CarController
 from opendbc.car.volkswagen.carstate import CarState
 from opendbc.car.volkswagen.interface import CarInterface
 from opendbc.car.volkswagen.values import CAR, VolkswagenFlags
-from opendbc.sunnypilot.car.volkswagen.lead_display_test import STEP_S, STEPS, LeadDisplayTest, get_value
+from opendbc.sunnypilot.car.volkswagen.lead_display_test import START_S, STEP_S, STEPS, LeadDisplayTest, get_value
 from opendbc.sunnypilot.car.volkswagen.values import VolkswagenFlagsSP
 from openpilot.common.params import Params
 from openpilot.sunnypilot.selfdrive.car.interfaces import _initialize_lead_display_test
@@ -21,18 +21,20 @@ ON = int(VolkswagenFlagsSP.LEAD_DISPLAY_TEST)
 
 def test_every_value_once():
   assert STEPS == (0, 0, 1, 2, 3, 4, 0, 5, 6, 7, 8, 0, 9, 10, 11, 12, 0, 13, 14, 15, 0)
-  assert [get_value(i * STEP_S + 0.1) for i in range(2 * len(STEPS))] == [*STEPS, *STEPS]
+  assert [get_value(START_S + i * STEP_S + 0.1) for i in range(2 * len(STEPS))] == [*STEPS, *STEPS]
 
 
 def test_starts_from_the_beginning():
   test, parked, driving = LeadDisplayTest(NS(flags=ON)), NS(out=NS(standstill=True, gearShifter=Gear.park)), NS(out=NS(standstill=False, gearShifter=Gear.drive))
 
   def values(start):
-    return [test.update(parked, NS(enabled=False), start + i * STEP_S + 0.1, *NORMAL)[0] for i in range(4)]
+    return [test.update(parked, NS(enabled=False), start + START_S + i * STEP_S + 0.1, *NORMAL)[0] for i in range(4)]
 
+  assert all(test.update(parked, NS(enabled=False), 1234.5 + t, *NORMAL) == NORMAL for t in range(30))  # time to get the camera ready
   assert values(1234.5) == [0, 0, 1, 2]
-  assert test.update(driving, NS(enabled=False), 1250., *NORMAL) == NORMAL
-  assert values(1251.) == [0, 0, 1, 2]
+  assert test.update(driving, NS(enabled=False), 1280., *NORMAL) == NORMAL
+  assert test.update(parked, NS(enabled=False), 1281., *NORMAL) == NORMAL
+  assert values(1281.) == [0, 0, 1, 2]
 
 
 @pytest.mark.parametrize("flags,standstill,gear,enabled", [(0, True, Gear.park, False), (ON, False, Gear.park, False), (ON, True, Gear.drive, False),
@@ -68,7 +70,7 @@ def drive(gear):
   CC = car.CarControl.new_message()
   CC.orientationNED = [0., 0., 0.]
   cluster, acc = [], set()
-  for i in range(int(len(STEPS) * STEP_S * 100)):
+  for i in range(int((START_S + len(STEPS) * STEP_S) * 100)):
     now = i * 10_000_000
     _, msgs = ci.apply(CC.as_reader(), structs.CarControlSP(), now)
     parser.update([(now + 1, msgs)])
@@ -82,7 +84,7 @@ def drive(gear):
 
 def test_what_the_car_gets():
   cluster, acc = drive(Gear.park)
-  assert cluster == [(v, 100 + v, 3 if v else 2) for v in STEPS[1:]]
+  assert cluster[1:] == [(v, 100 + v, 3 if v else 2) for v in STEPS[1:]]  # first the normal display
   assert 3 not in acc  # cruise itself never gets active
   cluster, _ = drive(Gear.drive)
   assert {(s[0], s[2]) for s in cluster} == {(0, 2)}
