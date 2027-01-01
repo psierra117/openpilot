@@ -7,26 +7,34 @@ MQB stock ACC buttons (VagStalkBehavior), on the stalk or the steering wheel, fo
   or the map's next one when it's near. Turns cruise on with the preselected speed otherwise.
 - SET: -1 small step while cruise is on, or takes the current speed if the car is much slower than the set speed.
   Turns cruise on with the current speed otherwise.
-- DISTANCE +/-, with MqbSeparateDistanceButtons: one driving personality further back (towards Relaxed) or closer (towards
+- DISTANCE +/-, with Mode.separate_distance: one driving personality further back (towards Relaxed) or closer (towards
   Aggressive), stops at the ends. Without it every distance button cycles through them, as in openpilot.
 
 Which buttons turn cruise on is up to the car port and the panda, and isn't changed here.
 """
 import math
+from enum import IntEnum
 
 from openpilot.cereal import log
 from opendbc.car.structs import car
 from openpilot.common.constants import CV
+from openpilot.common.swaglog import cloudlog
 from openpilot.sunnypilot.selfdrive.car.mqb import is_mqb
 
 ButtonType = car.CarState.ButtonEvent.Type
 
 PARAM = "VagStalkBehavior"
-DISTANCE_PARAM = "MqbSeparateDistanceButtons"
+OLD_DISTANCE_PARAM = "MqbSeparateDistanceButtons"
 REPEAT_FRAMES = 50  # holding a button repeats its step every 0.5 s
 CAPTURE_KPH = 5.  # SET takes the current speed when the car is at least this much below the set speed
 DEFAULT_SMALL, DEFAULT_LARGE = 1, 10
 MIN_KPH = 30.  # like the original ACC
+
+class Mode(IntEnum):
+  off = 0
+  on = 1
+  separate_distance = 2  # the car has two distance buttons, + and -
+
 
 LARGE_STEP = {ButtonType.accelCruise: +1, ButtonType.decelCruise: -1}
 DISTANCE_STEP = {ButtonType.altButton2: +1, ButtonType.gapAdjustCruise: -1}
@@ -34,11 +42,21 @@ SMALL_STEP = {ButtonType.resumeCruise: +1, ButtonType.setCruise: -1}
 
 
 def vag_stalk_enabled(CP, params) -> bool:
-  return bool(is_mqb(CP.brand, CP.flags) and CP.openpilotLongitudinalControl and not CP.pcmCruise and params.get_bool(PARAM))
+  return bool(is_mqb(CP.brand, CP.flags) and CP.openpilotLongitudinalControl and not CP.pcmCruise and params.get(PARAM, return_default=True) >= Mode.on)
 
 
 def separate_distance_buttons_enabled(CP, params) -> bool:
-  return vag_stalk_enabled(CP, params) and params.get_bool(DISTANCE_PARAM)
+  return vag_stalk_enabled(CP, params) and params.get(PARAM, return_default=True) == Mode.separate_distance
+
+
+def migrate(params) -> None:
+  """The separate distance buttons were a setting of their own"""
+  try:
+    if params.get_bool(OLD_DISTANCE_PARAM) and params.get(PARAM) == Mode.on:
+      params.put(PARAM, int(Mode.separate_distance), block=True)
+    params.remove(OLD_DISTANCE_PARAM)
+  except Exception:
+    cloudlog.exception("vag_stalk: failed to migrate the distance buttons")
 
 
 def distance_button_released(CS) -> bool:

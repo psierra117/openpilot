@@ -1,5 +1,7 @@
 """
-The gear selector's driving program decides the driving personality (MqbPersonalityFromGear): E Relaxed, D Standard, S Aggressive.
+"Gear Selector Modes" (MqbPersonalityFromGear). The manual gate also pauses the steering then, see mads.py.
+
+The gear selector's driving program decides the driving personality: E Relaxed, D Standard, S Aggressive.
 The distance buttons then only change the following distance (MqbFollowDistance), which is kept when the program changes.
 For MQB cars with openpilot's own longitudinal control. In the manual gate the last personality stays.
 """

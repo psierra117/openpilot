@@ -194,7 +194,6 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"LocalConnectPairing", {PERSISTENT | DONT_LOG, JSON}},
     {"PauseVideoSecureAreas", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"SecureAreasStatus", {PERSISTENT, STRING, "No areas yet"}},
-    {"ShowNextSpeedLimit", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"StandstillBrakeAlert", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"MaxTimeOffroad", {PERSISTENT | BACKUP, INT, "1800"}},
     {"ModelRunnerTypeCache", {CLEAR_ON_ONROAD_TRANSITION, INT}},
@@ -320,14 +319,13 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
 
     // Speed Lock
     {"GasHoldSetSpeed", {PERSISTENT | BACKUP, BOOL, "0"}},
-    {"VagStalkBehavior", {PERSISTENT | BACKUP, BOOL, "0"}},
+    {"VagStalkBehavior", {PERSISTENT | BACKUP, INT, "0"}},
     {"MqbCoastPausesCruise", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"JunctionSlowDown", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"MqbFollowDistance", {PERSISTENT | BACKUP, INT, "1"}},
     {"MqbHypermiling", {PERSISTENT | BACKUP, BOOL, "0"}},
-    {"MqbManualGearPausesSteering", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"MqbPersonalityFromGear", {PERSISTENT | BACKUP, BOOL, "0"}},
-    {"MqbSeparateDistanceButtons", {PERSISTENT | BACKUP, BOOL, "0"}},
+    {"MqbSeparateDistanceButtons", {PERSISTENT, BOOL, "0"}},  // old, migrated to VagStalkBehavior 2
     {"MqbSpeedUp", {PERSISTENT | BACKUP, BOOL, "1"}},
 
     // Torque lateral control custom params

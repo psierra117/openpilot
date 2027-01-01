@@ -14,7 +14,6 @@ from openpilot.selfdrive.ui.mici.widgets.dialog import BigDialog, BigConfirmatio
 from openpilot.selfdrive.ui.mici.onroad.cabin_camera_dialog import CabinCameraDialog
 from openpilot.selfdrive.ui.mici.layouts.onboarding import TrainingGuide, TermsPage
 from openpilot.selfdrive.ui.layouts.settings.common import restart_needed_callback
-from openpilot.sunnypilot.secure_areas import PARAM as SECURE_AREAS_PARAM, STATUS_PARAM as SECURE_AREAS_STATUS_PARAM
 from openpilot.system.ui.lib.application import gui_app, MousePos
 from openpilot.selfdrive.ui.sunnypilot.mici.layouts.onboarding import ReviewTrainingGuideSP
 from openpilot.system.ui.lib.multilang import tr
@@ -190,15 +189,7 @@ class DeviceLayoutMici(NavScroller):
                                  description="Record microphone audio while driving.\n" +
                                              "Audio is included in dashcam videos in sunnylink.")
     record_mic.set_enabled(lambda: not ui_state.engaged)
-    pause_video = BigParamControl("no video at military sites & airports", SECURE_AREAS_PARAM,
-                                  description="Records no video there, from no camera. The log is still written. Without GPS the last known " +
-                                              "position counts. If it was close to such a place, video waits for GPS. The areas are " +
-                                              "downloaded while the car is off, for the country chosen for the maps. Without them, " +
-                                              "and in other countries, no video is recorded.")
-    self._secure_areas = BigButton("secure areas", " ")
-    self._secure_areas.set_visible(lambda: pause_video._checked)
-    self._secure_areas_shown = 0.
-    self._param_toggles = (("RecordFront", record_front), ("RecordAudio", record_mic), (SECURE_AREAS_PARAM, pause_video))
+    self._param_toggles = (("RecordFront", record_front), ("RecordAudio", record_mic))
 
     regulatory_btn = BigButton("regulatory info", "", gui_app.texture("icons_mici/settings/device/info.png", 64, 64))
     regulatory_btn.set_click_callback(self._on_regulatory)
@@ -223,8 +214,6 @@ class DeviceLayoutMici(NavScroller):
       self._metric_toggle,
       record_front,
       record_mic,
-      pause_video,
-      self._secure_areas,
       review_training_guide_btn,
       cabin_cam_btn,
       terms_btn,
@@ -245,16 +234,9 @@ class DeviceLayoutMici(NavScroller):
     self._metric_toggle.set_checked(ui_state.params.get_bool("IsMetric"))
     for key, item in self._param_toggles:
       item.set_checked(ui_state.params.get_bool(key))
-    self._show_secure_areas()
-
-  def _show_secure_areas(self):
-    self._secure_areas.set_value(ui_state.params.get(SECURE_AREAS_STATUS_PARAM, return_default=True) or " ")
-    self._secure_areas_shown = rl.get_time()
 
   def _update_state(self):
     super()._update_state()
-    if rl.get_time() - self._secure_areas_shown > 2.:  # it changes during a download
-      self._show_secure_areas()
     if self._pending_pairing_grow_animation:
       btn_right = self._pairing_button.rect.x + self._pairing_button.rect.width
       visible_right = self._rect.x + self._rect.width

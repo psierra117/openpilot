@@ -203,7 +203,8 @@ sections:
     title: Predictive Speed Limits (Experimental)
     description: Speed Limit Assist acts before the sign instead of behind it, using map data. It still asks for confirmation
       like before. Aggressive brakes later and firmer, Relaxed starts early and coasts. With MQB Stock ACC Buttons, RESUME takes a limit up to 10 seconds before that, with gentle braking to a lower one. Higher limits come 2 to 2.5 seconds
-      before the sign. Wrong map data can cause unexpected braking, the gas pedal always overrides it.
+      before the sign. Wrong map data can cause unexpected braking, the gas pedal always overrides it. The
+      comma four also shows the next limit from the map as a sign with the distance to it, to the right of the current limit.
     visibility:
     - type: param
       key: SpeedLimitMode
@@ -226,12 +227,21 @@ sections:
   description: Experimental features of this fork for the buttons and the gear selector
   items:
   - key: VagStalkBehavior
-    widget: toggle
+    widget: multiple_button
     title: MQB Stock ACC Buttons (Experimental)
     description: Makes the ACC buttons work like the original ACC, on the cruise stalk or the steering wheel. +/- changes the
       speed in large steps, also while cruise is off to preselect a speed. RESUME turns cruise on with that speed, then adds a
       small step. SET turns cruise on with the current speed, then takes off a small step. While Speed Limit Assist asks about a limit, only RESUME takes it, higher or lower. +, - and SET change the speed instead and decline it. + and then - within 2 seconds brakes firmer down to the set speed, and so does turning cruise on far above it. How firmly - brakes depends on the driving personality. Steps are 1 and 10, or your Custom
-      ACC Speed Intervals (short press is the small step, long press the large one).
+      ACC Speed Intervals (short press is the small step, long press the large one). On + Distance +/- is for
+      cars with two distance buttons, where + follows further back (towards Relaxed) and - closer (towards Aggressive). With On, any distance button
+      cycles through the driving personalities.
+    options:
+    - value: 0
+      label: 'Off'
+    - value: 1
+      label: 'On'
+    - value: 2
+      label: On + Distance +/-
     visibility:
     - type: capability
       field: volkswagen_mqb
@@ -249,49 +259,25 @@ sections:
     - type: capability
       field: volkswagen_mqb
       equals: true
-    - type: param
+    - type: param_compare
       key: VagStalkBehavior
-      equals: true
-    enablement:
-    - $ref: '#/macros/longitudinal'
-  - key: MqbSeparateDistanceButtons
-    widget: toggle
-    title: Separate Distance +/- Buttons (Experimental)
-    description: Turn this on if your car has two distance buttons, + and -, like the cruise stalk. + follows further back
-      (towards Relaxed), - closer (towards Aggressive). When off, any distance button cycles through the driving
-      personalities, for cars with a single button.
-    visibility:
-    - type: capability
-      field: volkswagen_mqb
-      equals: true
-    - type: param
-      key: VagStalkBehavior
-      equals: true
+      op: '>'
+      value: 0
     enablement:
     - $ref: '#/macros/longitudinal'
   - key: MqbPersonalityFromGear
     widget: toggle
-    title: Driving Personality from Gear Selector (Experimental)
+    title: Gear Selector Modes (Experimental)
     description: E drives Relaxed, D Standard and S Aggressive. In the manual gate the last one stays. The distance buttons
       then only change the following distance (1.25, 1.45 or 1.75 s), which is kept when the gear selector's program changes.
+      With MADS, moving the gear selector to the manual gate turns the steering off, also while cruise is on. Back in E, D or S it comes
+      on again if it was on before. The shift paddles don't change anything.
     visibility:
     - type: capability
       field: volkswagen_mqb
       equals: true
     enablement:
     - $ref: '#/macros/longitudinal'
-  - key: MqbManualGearPausesSteering
-    widget: toggle
-    title: Steer Yourself in the Manual Gate (Experimental)
-    description: Moving the gear selector to the manual gate turns the steering off, also while cruise is on. Back in E, D or
-      S it comes on again if it was on before. The shift paddles don't change anything.
-    visibility:
-    - type: param
-      key: Mads
-      equals: true
-    - type: capability
-      field: volkswagen_mqb
-      equals: true
 - id: experimental_visuals
   title: Visuals
   description: Experimental alerts of this fork
