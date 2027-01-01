@@ -58,8 +58,14 @@ If the gateway harness isn't recognized at startup, for example because of a bad
 
 Drives recorded with local connect or off are not uploaded to comma later either, and neither are older ones that were still waiting when you switched. comma's servers can still ask for single files of them while comma connect is on.
 
-**local connect** needs a server that isn't part of this repository. The protocol is in `openpilot/sunnypilot/local_connect/client.py`.
-* **Pairing:** allow it on the server first. Then tap **local connect** in the network settings on the comma four and **find my server**, or turn on **Pair New Server** under Device in the sunnylink app. The device looks for the server in your home network and shows a code. Confirm it on the server if it's the same there. An IPv4 address can be entered on the comma four instead.
+**local connect** needs a server at home, for example on a NAS. It has its own repository: **[local-connect](https://github.com/psierra117/local-connect)**. It shows your drives with video, map and statistics in the browser.
+1. Set up the server as described [there](https://github.com/psierra117/local-connect#set-up). It needs Docker.
+2. Open its page, create your user and press **Pair comma** under Settings.
+3. On the comma four, set **connect service** to **local connect** in the network settings, then tap **local connect** and **find my server**. Or choose it under Device in the sunnylink app and turn on **Pair New Server**.
+4. Both show a code. If it's the same, confirm it on the page.
+
+How it works:
+* **Pairing:** the server can be found for 10 minutes after you allowed it. If it isn't found, its IPv4 address can be entered on the comma four instead.
 * If a drive has to be deleted on the device before it was sent, its small log stays, up to 2 GB or roughly 70 hours. So distance, map, speeds and overrides still reach the server later, just without video and recognized signs.
 * A new server replaces the old one once it's confirmed, until then the drives still go to the old one. It only gets what hasn't been sent yet.
 * It sends everything that was recorded, including the full videos and the logs, only while the car is off. The device needs power for that.

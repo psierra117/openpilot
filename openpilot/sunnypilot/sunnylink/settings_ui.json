@@ -1707,7 +1707,7 @@
               "key": "ConnectService",
               "widget": "multiple_button",
               "title": "Connect Service",
-              "description": "comma connect uploads drives and logs to comma and keeps a connection to its servers. local connect sends them to your own server in your home network instead. With Off they stay on the device. Drives recorded with local connect or Off are not uploaded to comma later.",
+              "description": "comma connect uploads drives and logs to comma and keeps a connection to its servers. local connect sends them to your own server in your home network instead. With Off they stay on the device. How to set up a server is described at github.com/psierra117/local-connect. Drives recorded with local connect or Off are not uploaded to comma later.",
               "options": [
                 {
                   "value": 0,

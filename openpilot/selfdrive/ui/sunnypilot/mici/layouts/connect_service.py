@@ -88,7 +88,7 @@ class LocalConnectButton(BigButton):
   """What it is doing, and a tap to pair with a server"""
   def __init__(self):
     super().__init__("local connect", " ", description="Sends drives to your own server while the car is off and the device is in your home " +
-                                                       "Wi-Fi.\nTap to pair with a server.")
+                                                       "Wi-Fi.\nTap to pair with a server. How to set one up: github.com/psierra117/local-connect")
     self._local = False
     self.set_visible(lambda: self._local)
     self.set_enabled(ui_state.is_offroad)
