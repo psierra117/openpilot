@@ -6,6 +6,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from openpilot.common.params import Params
+from openpilot.sunnypilot.local_connect import Service, comma_connect_chosen
 from openpilot.system.athena import manage_athenad
 from openpilot.system.manager.process_config import managed_processes
 
@@ -45,20 +46,20 @@ def pids(monkeypatch):
   return multiprocessing.get_context("fork").Queue()
 
 
-@pytest.mark.parametrize("param,stops", [("CommaConnectEnabled", True), (None, False)])
-def test_daemon_follows_the_setting(pids, param, stops):
+@pytest.mark.parametrize("is_enabled,stops", [(comma_connect_chosen, True), (None, False)])
+def test_daemon_follows_the_setting(pids, is_enabled, stops):
   params = Params()
-  params.put_bool("CommaConnectEnabled", True, block=True)
-  daemon = multiprocessing.get_context("fork").Process(target=manage_athenad.manage_athenad, args=("DongleId", "AthenadPid", pids, pids, param))
+  params.put("ConnectService", int(Service.comma), block=True)
+  daemon = multiprocessing.get_context("fork").Process(target=manage_athenad.manage_athenad, args=("DongleId", "AthenadPid", pids, pids, is_enabled))
   daemon.start()
   try:
     first = [pids.get(timeout=10), pids.get(timeout=10)]
-    params.put_bool("CommaConnectEnabled", False, block=True)
+    params.put("ConnectService", int(Service.off), block=True)
     if stops:
       assert wait_for(lambda: all(dead(p) for p in first))
       time.sleep(0.5)
       assert pids.empty()
-      params.put_bool("CommaConnectEnabled", True, block=True)
+      params.put("ConnectService", int(Service.comma), block=True)
       assert pids.get(timeout=10) not in first
     else:
       time.sleep(0.5)
@@ -72,7 +73,6 @@ def test_uploader():
   params = Params()
   params.put_bool("OnroadUploads", True, block=True)
   uploader = managed_processes["uploader"]
-  assert params.get_default_value("CommaConnectEnabled") is True
-  for on in (True, False):
-    params.put_bool("CommaConnectEnabled", on, block=True)
+  for service, on in ((Service.comma, True), (Service.local, False), (Service.off, False)):
+    params.put("ConnectService", int(service), block=True)
     assert [uploader.should_run(started, params, None) for started in (True, False)] == [on, on]

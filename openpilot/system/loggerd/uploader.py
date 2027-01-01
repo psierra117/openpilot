@@ -18,6 +18,7 @@ from openpilot.common.realtime import set_core_affinity
 from openpilot.common.hardware.hw import Paths
 from openpilot.system.loggerd.xattr_cache import getxattr, setxattr
 from openpilot.common.swaglog import cloudlog
+from openpilot.sunnypilot.local_connect import held_back, hold_back
 
 NetworkType = log.DeviceState.NetworkType
 UPLOAD_ATTR_NAME = 'user.upload'
@@ -91,6 +92,8 @@ class Uploader:
 
     for logdir in listdir_by_creation(self.root):
       path = os.path.join(self.root, logdir)
+      if held_back(path):
+        continue
       try:
         names = os.listdir(path)
       except OSError:
@@ -105,7 +108,7 @@ class Uploader:
         # skip files already uploaded
         try:
           ctime = os.path.getctime(fn)
-          is_uploaded = getxattr(fn, UPLOAD_ATTR_NAME) == UPLOAD_ATTR_VALUE
+          is_uploaded = getxattr(fn, UPLOAD_ATTR_NAME) == UPLOAD_ATTR_VALUE or held_back(fn)
         except OSError:
           cloudlog.event("uploader_getxattr_failed", key=key, fn=fn)
           # deleter could have deleted, so skip
@@ -233,9 +236,10 @@ def main(exit_event: threading.Event | None = None) -> None:
   except Exception:
     cloudlog.exception("failed to set core affinity")
 
+  params = Params()
+  hold_back(params, Paths.log_root())
   clear_locks(Paths.log_root())
 
-  params = Params()
   dongle_id = params.get("DongleId")
 
   if dongle_id is None:

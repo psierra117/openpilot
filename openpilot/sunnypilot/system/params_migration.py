@@ -7,6 +7,7 @@ See the LICENSE.md file in the root directory for more details.
 import json
 
 from openpilot.common.swaglog import cloudlog
+from openpilot.sunnypilot.local_connect import migrate as migrate_connect_service
 from openpilot.sunnypilot.selfdrive.car.sync_sunnylink_params import CAR_LIST_JSON_OUT
 
 ONROAD_BRIGHTNESS_MIGRATION_VERSION: str = "1.0"
@@ -118,6 +119,8 @@ def _migrate_torque_control_tune(_params):
 
 
 def run_migration(_params):
+  migrate_connect_service(_params)
+
   # migrate OnroadScreenOffBrightness
   if _params.get("OnroadScreenOffBrightnessMigrated") != ONROAD_BRIGHTNESS_MIGRATION_VERSION:
     try:

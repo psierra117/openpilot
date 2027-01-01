@@ -6,7 +6,9 @@ from openpilot.selfdrive.ui.mici.layouts.settings.developer import AlphaLongConf
 from openpilot.selfdrive.ui.mici.layouts.settings.initial_cruise_speed import InitialCruiseSpeedPicker
 from openpilot.selfdrive.ui.mici.widgets.button import BigButton, BigToggle
 from openpilot.selfdrive.ui.mici.widgets.dialog import BigConfirmationDialog
+from openpilot.selfdrive.ui.sunnypilot.mici.layouts.connect_service import confirm_comma_connect
 from openpilot.selfdrive.ui.ui_state import ui_state
+from openpilot.sunnypilot.local_connect import PARAM as CONNECT_PARAM, Service
 from openpilot.sunnypilot.sunnylink.local_settings import CONFIRM_KEYS, LocalSettings, flatten_items, flatten_section, load_settings
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.system.ui.widgets.scroller import NavScroller
@@ -147,6 +149,12 @@ class OptionTile(BigToggle):
 
   def _on_select(self, _):
     self._show_selected()
+    if (self._tile._item["key"], self._option["value"]) == (CONNECT_PARAM, Service.comma):
+      confirm_comma_connect(self._write)
+    else:
+      self._write()
+
+  def _write(self):
     self._page.dismiss(lambda: self._tile._write(self._option["value"], self._option))
 
 
