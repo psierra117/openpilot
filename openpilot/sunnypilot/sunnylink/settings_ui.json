@@ -2224,11 +2224,36 @@
               "key": "VagStalkBehavior",
               "widget": "toggle",
               "title": "MQB Stock ACC Buttons (Experimental)",
-              "description": "Makes the ACC buttons work like the original ACC, on the cruise stalk or the steering wheel. +/- changes the speed in large steps, also while cruise is off to preselect a speed. RESUME turns cruise on with that speed, then adds a small step. SET turns cruise on with the current speed, then takes off a small step. While Speed Limit Assist asks about a limit, only RESUME takes it, higher or lower. +, - and SET change the speed instead and decline it. + and then - within 2 seconds brakes firmer down to the set speed, and so does turning cruise on far above it. How firmly - brakes and how fast a higher set speed is reached on a clear road depends on the driving personality. Steps are 1 and 10, or your Custom ACC Speed Intervals (short press is the small step, long press the large one).",
+              "description": "Makes the ACC buttons work like the original ACC, on the cruise stalk or the steering wheel. +/- changes the speed in large steps, also while cruise is off to preselect a speed. RESUME turns cruise on with that speed, then adds a small step. SET turns cruise on with the current speed, then takes off a small step. While Speed Limit Assist asks about a limit, only RESUME takes it, higher or lower. +, - and SET change the speed instead and decline it. + and then - within 2 seconds brakes firmer down to the set speed, and so does turning cruise on far above it. How firmly - brakes depends on the driving personality. Steps are 1 and 10, or your Custom ACC Speed Intervals (short press is the small step, long press the large one).",
               "visibility": [
                 {
                   "type": "capability",
                   "field": "volkswagen_mqb",
+                  "equals": true
+                }
+              ],
+              "enablement": [
+                {
+                  "type": "capability",
+                  "field": "has_longitudinal_control",
+                  "equals": true
+                }
+              ]
+            },
+            {
+              "key": "MqbSpeedUp",
+              "widget": "toggle",
+              "title": "Speed-Up Helper (Experimental)",
+              "description": "After a higher limit, + or RESUME the car speeds up steadily to the set speed on a clear road, also where the driving model would hesitate. How fast depends on the driving personality. It also helps when the car falls behind the set speed for no reason. When off, the driving model alone decides how fast the car speeds up.",
+              "visibility": [
+                {
+                  "type": "capability",
+                  "field": "volkswagen_mqb",
+                  "equals": true
+                },
+                {
+                  "type": "param",
+                  "key": "VagStalkBehavior",
                   "equals": true
                 }
               ],

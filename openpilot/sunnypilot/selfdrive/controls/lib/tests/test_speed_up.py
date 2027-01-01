@@ -4,10 +4,11 @@ import numpy as np
 import pytest
 
 from openpilot.cereal import log
+from openpilot.common.params import Params
 from openpilot.common.realtime import DT_MDL
 from openpilot.selfdrive.controls.lib.longitudinal_planner import get_cruise_accel
 from openpilot.selfdrive.modeld.constants import ModelConstants
-from openpilot.sunnypilot.selfdrive.controls.lib.speed_up import LongitudinalPlanSource, SpeedUp
+from openpilot.sunnypilot.selfdrive.controls.lib.speed_up import PARAM, LongitudinalPlanSource, SpeedUp
 
 Personality = log.LongitudinalPersonality
 T = np.array(ModelConstants.T_IDXS)
@@ -403,3 +404,52 @@ def test_a_broken_plan_lifts_nothing():
     assert d.speed_up.lift(sm, 0.05, 1., 0., 0., LongitudinalPlanSource.cruise) == 0.05
   d.run(1.)
   assert d.speed_up._slowing == d.speed_up._slowing  # nothing stays behind
+
+
+class TestToggle:
+  def drive(self, on: bool | None) -> Drive:
+    params = Params()
+    params.remove(PARAM)
+    if on is not None:
+      params.put_bool(PARAM, on, block=True)
+    d = Drive()
+    d.speed_up = SpeedUp(params=params)
+    d.run(1.)
+    return d
+
+  def test_on_by_default(self):
+    for on in (None, True):
+      d = self.drive(on).raise_to(100)
+      d.run(11.5)
+      assert d.kph > 98
+
+  def test_off_leaves_it_to_the_model(self):
+    d = self.drive(False).raise_to(100)
+    d.run(10.)
+    assert not d.speed_up.active and d.hardest == pytest.approx(d.a_model)
+    d = self.drive(False)
+    d.v -= 10 / 3.6  # fell behind
+    d.run(5.)
+    assert not d.speed_up.active and d.hardest == pytest.approx(d.a_model)
+
+  def test_off_still_lets_the_car_roll(self):
+    d = self.drive(False).raise_to(100)
+    d.a_model = 0.
+    d.run(2.)
+    sm = {"radarState": NS(leadOne=NS(present=False), leadTwo=NS(present=False)),
+          "carState": NS(vEgo=d.v, leftBlinker=False, rightBlinker=False, gasPressed=False),
+          "controlsState": NS(curvature=0.), "selfdriveState": NS(personality=Personality.relaxed),
+          "modelV2": NS(velocity=NS(x=list(d.v + 0. * T)), action=NS(shouldStop=False))}
+    assert d.speed_up.lift(sm, 0., 1., 0.3, 0., LongitudinalPlanSource.cruise, a_roll=0.3) == pytest.approx(0.3)
+
+  def test_switched_while_driving(self):
+    d = self.drive(True).raise_to(100)
+    d.run(3.5)
+    assert d.speed_up.active
+    Params().put_bool(PARAM, False, block=True)
+    d.run(3.5)
+    assert not d.speed_up.active and d.a <= d.a_model + 0.01
+    Params().put_bool(PARAM, True, block=True)
+    d.run(3.5)
+    d.raise_to(110).run(1.)
+    assert d.speed_up.active
