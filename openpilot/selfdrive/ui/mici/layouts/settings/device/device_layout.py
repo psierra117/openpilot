@@ -16,7 +16,6 @@ from openpilot.selfdrive.ui.mici.layouts.onboarding import TrainingGuide, TermsP
 from openpilot.selfdrive.ui.layouts.settings.common import restart_needed_callback
 from openpilot.sunnypilot.secure_areas import PARAM as SECURE_AREAS_PARAM, STATUS_PARAM as SECURE_AREAS_STATUS_PARAM
 from openpilot.system.ui.lib.application import gui_app, MousePos
-from openpilot.selfdrive.ui.sunnypilot.mici.layouts.connect_service import ConnectServiceButton, LocalConnectButton
 from openpilot.selfdrive.ui.sunnypilot.mici.layouts.onboarding import ReviewTrainingGuideSP
 from openpilot.system.ui.lib.multilang import tr
 from openpilot.selfdrive.ui.ui_state import device, ui_state
@@ -191,8 +190,6 @@ class DeviceLayoutMici(NavScroller):
                                  description="Record microphone audio while driving.\n" +
                                              "Audio is included in dashcam videos in sunnylink.")
     record_mic.set_enabled(lambda: not ui_state.engaged)
-    self._connect_service = ConnectServiceButton()
-    self._local_connect = LocalConnectButton()
     pause_video = BigParamControl("no video at military sites & airports", SECURE_AREAS_PARAM,
                                   description="Records no video there, from no camera. The log is still written. Without GPS the last known " +
                                               "position counts. If it was close to such a place, video waits for GPS. The areas are " +
@@ -226,8 +223,6 @@ class DeviceLayoutMici(NavScroller):
       self._metric_toggle,
       record_front,
       record_mic,
-      self._connect_service,
-      self._local_connect,
       pause_video,
       self._secure_areas,
       review_training_guide_btn,
@@ -251,8 +246,6 @@ class DeviceLayoutMici(NavScroller):
     for key, item in self._param_toggles:
       item.set_checked(ui_state.params.get_bool(key))
     self._show_secure_areas()
-    self._connect_service.refresh()
-    self._local_connect.refresh()
 
   def _show_secure_areas(self):
     self._secure_areas.set_value(ui_state.params.get(SECURE_AREAS_STATUS_PARAM, return_default=True) or " ")
@@ -262,8 +255,6 @@ class DeviceLayoutMici(NavScroller):
     super()._update_state()
     if rl.get_time() - self._secure_areas_shown > 2.:  # it changes during a download
       self._show_secure_areas()
-      self._connect_service.refresh()
-      self._local_connect.refresh()
     if self._pending_pairing_grow_animation:
       btn_right = self._pairing_button.rect.x + self._pairing_button.rect.width
       visible_right = self._rect.x + self._rect.width

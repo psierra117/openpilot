@@ -31,7 +31,7 @@ sections:
     widget: multiple_button
     title: Connect Service
     description: comma connect uploads drives and logs to comma and keeps a connection to its servers. local connect sends them to your
-      own server in your home network instead, enter its address on the comma four. With Off they stay on the device.
+      own server in your home network instead. With Off they stay on the device.
       Drives recorded with local connect or Off are not uploaded to comma later.
     options:
     - value: 0
@@ -40,6 +40,27 @@ sections:
       label: local connect
     - value: 2
       label: 'Off'
+  - key: ConnectSyncStatus
+    widget: info
+    title: Local Connect Sync
+    description: What is still to be sent to your server. It is sent while the car is off and the device is in your home Wi-Fi.
+    visibility: &local_connect
+    - type: param
+      key: ConnectService
+      equals: 1
+  - key: ConnectPairingStatus
+    widget: info
+    title: Local Connect Pairing
+    description: While pairing it shows a code. Only confirm it on your server's page if the code is the same there.
+    visibility: *local_connect
+  - key: ConnectPairNewServer
+    widget: toggle
+    title: Pair New Server
+    description: First press Pair a comma on your server's page, then turn this on. The device looks for the server in your home Wi-Fi for
+      10 minutes and turns this off again. The old server stays until you have confirmed the new one.
+    visibility: *local_connect
+    enablement:
+    - $ref: '#/macros/offroad'
   - key: OnroadUploads
     widget: toggle
     title: Onroad Uploads

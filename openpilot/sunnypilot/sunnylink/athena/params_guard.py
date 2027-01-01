@@ -11,6 +11,8 @@ BLOCKED_PARAMS = {
   "BluetoothAllowed",
   "BluetoothEnabled",
   "CompletedSunnylinkConsentVersion",
+  "ConnectPairingStatus",  # only shown
+  "ConnectSyncStatus",
   "CompletedTrainingVersion",
   "CompletedTrainingVersionSP",
   "DoReboot",  # manager exits at once, even onroad

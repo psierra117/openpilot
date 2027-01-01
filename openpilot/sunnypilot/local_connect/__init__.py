@@ -13,9 +13,15 @@ from openpilot.system.loggerd.xattr_cache import getxattr, setxattr
 PARAM = "ConnectService"
 LEGACY_PARAM = "CommaConnectEnabled"  # kept up to date, for an older version installed later
 PAUSED_PARAM = "CommaConnectPaused"  # comma connect was off since its uploader ran last
-ADDRESS_PARAM = "LocalConnectAddress"
+# These stay on the device, sunnylink can't read them
+ADDRESS_PARAM = "LocalConnectAddress"  # only for an older version, the address is part of the pairing
 PAIRING_PARAM = "LocalConnectPairing"
-STATUS_PARAM = "LocalConnectStatus"
+CANDIDATE_PARAM = "LocalConnectCandidate"  # the next server. Replaces the pairing once it's confirmed there
+# sunnylink shows these, but can only change the last one
+SYNC_STATUS_PARAM = "ConnectSyncStatus"
+PAIRING_STATUS_PARAM = "ConnectPairingStatus"
+PAIR_PARAM = "ConnectPairNewServer"  # looks for a server that is open for pairing
+PAIRED = "Paired"
 
 HELD_BACK_ATTR = "user.comma.held_back"
 SHARED_FOLDERS = ("boot", "crash")  # they stay, so their files are marked instead

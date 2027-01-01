@@ -1,10 +1,11 @@
-"""Which service gets the drives, and the address of the local connect server, on the device page"""
+"""Which service gets the drives, and pairing with the local connect server, on the network page"""
 from collections.abc import Callable
 
 from openpilot.selfdrive.ui.mici.widgets.button import BigButton, BigToggle
 from openpilot.selfdrive.ui.mici.widgets.dialog import BigConfirmationDialog, BigInputDialog
 from openpilot.selfdrive.ui.ui_state import ui_state
-from openpilot.sunnypilot.local_connect import ADDRESS_PARAM, PAIRING_PARAM, PARAM, STATUS_PARAM, Service, get_service
+from openpilot.sunnypilot.local_connect import (CANDIDATE_PARAM, PAIR_PARAM, PAIRED, PAIRING_PARAM, PAIRING_STATUS_PARAM, PARAM, SYNC_STATUS_PARAM, Service,
+                                                get_service)
 from openpilot.sunnypilot.local_connect.client import parse_address
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.system.ui.widgets.scroller import NavScroller
@@ -60,33 +61,48 @@ class ConnectServiceButton(BigButton):
     self.set_value(LABELS[get_service(ui_state.params)])
 
 
+class PairPage(NavScroller):
+  """Another server, or the first one. The old one stays until the new one is confirmed"""
+  def __init__(self, chosen: Callable[[], None]):
+    super().__init__()
+    search = BigButton("find my server", "", description="First press Pair a comma on your server's page. It looks for the server in your home Wi-Fi " +
+                                                        "for 10 minutes and shows a code then. Confirm it on the server if it's the same there.")
+    search.set_click_callback(lambda: self._start(PAIR_PARAM, True, chosen))
+    enter = BigButton("enter address", "", description="For a server with another port, or if it isn't found.")
+    enter.set_click_callback(lambda: gui_app.push_widget(BigInputDialog(
+      "server address...", self._address(), text_validator=lambda text: parse_address(text) is not None,
+      confirm_callback=lambda text: self._start(CANDIDATE_PARAM, {"address": text.strip()}, chosen))))
+    self._scroller.add_widgets([search, enter])
+
+  @staticmethod
+  def _address() -> str:
+    server = ui_state.params.get(CANDIDATE_PARAM) or ui_state.params.get(PAIRING_PARAM) or {}
+    return server.get("address", "")
+
+  def _start(self, param: str, value, chosen: Callable[[], None]):
+    ui_state.params.put(param, value, block=True)
+    self.dismiss(chosen)
+
+
 class LocalConnectButton(BigButton):
-  """What it is doing, and a tap to enter the server's address"""
+  """What it is doing, and a tap to pair with a server"""
   def __init__(self):
     super().__init__("local connect", " ", description="Sends drives to your own server while the car is off and the device is in your home " +
-                                                       "Wi-Fi.\nTap to enter the server's address. It shows a code then, confirm the same one on the " +
-                                                       "server. Enter the address again if it says wrong server.")
+                                                       "Wi-Fi.\nTap to pair with a server.")
     self._local = False
     self.set_visible(lambda: self._local)
-    self.set_click_callback(self._enter_address)
+    self.set_enabled(ui_state.is_offroad)
+    self.set_click_callback(lambda: gui_app.push_widget(PairPage(self.refresh)))
     self.refresh()
 
   def refresh(self):
     self._local = get_service(ui_state.params) == Service.local
     if not self._local:
       return
-    if not ui_state.params.get(ADDRESS_PARAM):
-      self.set_value("Enter address")
-    elif not ui_state.is_offroad():
+    pairing = ui_state.params.get(PAIRING_STATUS_PARAM)
+    if not ui_state.is_offroad():
       self.set_value("Waits for car off")
+    elif pairing and pairing != PAIRED:
+      self.set_value("Tap to pair" if pairing == "Not paired" else pairing)
     else:
-      self.set_value(ui_state.params.get(STATUS_PARAM) or "Starting...")
-
-  def _enter_address(self):
-    gui_app.push_widget(BigInputDialog("server address...", ui_state.params.get(ADDRESS_PARAM) or "", confirm_callback=self._save,
-                                       text_validator=lambda text: parse_address(text) is not None))
-
-  def _save(self, text: str):
-    ui_state.params.put(ADDRESS_PARAM, text.strip(), block=True)
-    ui_state.params.remove(PAIRING_PARAM)  # pairs again, also with the same address
-    self.refresh()
+      self.set_value(ui_state.params.get(SYNC_STATUS_PARAM) or "Starting...")
