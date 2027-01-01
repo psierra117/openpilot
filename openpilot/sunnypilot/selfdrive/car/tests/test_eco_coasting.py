@@ -119,7 +119,8 @@ def test_message(active, coasting, info):
   msgs = create_acc_accel_control(packer, 0, 1, active, -0.2, 3, False, False, False, coasting=coasting)
   parser.update([(1, msgs)])
   assert parser.vl["ACC_07"]["ACC_Freilauf_Info"] == info
-  assert parser.vl["ACC_06"]["ACC_Freilaufstrategie_TSK"] == (active and coasting)
+  assert parser.vl["ACC_07"]["ACC_Freilauf_Anf"] == (active and coasting)
+  assert parser.vl["ACC_06"]["ACC_Freilaufstrategie_TSK"] == 0
   if active:
     assert parser.vl["ACC_07"]["ACC_Sollbeschleunigung_02"] == pytest.approx(-0.2, abs=0.006)
     assert parser.vl["ACC_07"]["ACC_Folgebeschl"] == pytest.approx(3.02)  # the panda insists on it
