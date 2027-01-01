@@ -9,6 +9,7 @@ from openpilot.common.realtime import DT_MDL
 from openpilot.selfdrive.controls.lib.longitudinal_planner import get_cruise_accel
 from openpilot.selfdrive.modeld.constants import ModelConstants
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_up import PARAM, LongitudinalPlanSource, SpeedUp
+from openpilot.sunnypilot.selfdrive.controls.lib.worth_it import HOLD_S, Slow, limit_ahead, worth_accel, worth_speed
 
 Personality = log.LongitudinalPersonality
 T = np.array(ModelConstants.T_IDXS)
@@ -23,6 +24,7 @@ class Drive:
     self.brake, self.curvature = False, 0.
     self.enabled, self.gas, self.curve, self.source, self.plan = True, False, 0., LongitudinalPlanSource.cruise, None
     self.hardest = self.step = 0.
+    self.slow: Slow | None = None
     self.jitter = self.plan_jitter = 0.
     self.drops = 0
     self.rng = np.random.default_rng(1)
@@ -41,11 +43,14 @@ class Drive:
       self.speed_up.update(sm, self.enabled, self.gas, self.brake, self.v, self.set)
       prev = self.a
       self.a_cruise = get_cruise_accel(self.set, self.v, self.a_cruise, prev, DT_MDL)
-      self.a = min(self.a_cruise, self.speed_up.lift(sm, a_model, self.a_cruise, prev, self.curve, self.source))
+      self.a = min(self.a_cruise, self.speed_up.lift(sm, a_model, self.a_cruise, prev, self.curve, self.source,
+                                                      slows_ahead=[self.slow] if self.slow else []))
       self.drops += self.a < prev - 0.1
       if self.a > a_model:
         self.step = max(self.step, self.a - prev)
       self.v += self.a * DT_MDL
+      if self.slow:
+        self.slow = self.slow._replace(distance=self.slow.distance - self.v * DT_MDL)
       self.hardest = max(self.hardest, self.a)
 
   def raise_to(self, kph):
@@ -453,3 +458,69 @@ class TestToggle:
     d.run(3.5)
     d.raise_to(110).run(1.)
     assert d.speed_up.active
+
+
+PERSONALITIES = (Personality.relaxed, Personality.standard, Personality.aggressive)
+
+
+def until_it_brakes(d):
+  """Returns the highest speed in km/h and how long it stayed within 2 km/h of it"""
+  top, speeds = 0., []
+  while d.slow.distance > max(0., d.v ** 2 - d.slow.speed ** 2) / 2 / d.slow.decel:
+    d.run(DT_MDL)
+    speeds.append(d.kph)
+  top = max(speeds)
+  return top, sum(v > top - 2. for v in speeds) * DT_MDL
+
+
+@pytest.mark.parametrize("personality", PERSONALITIES)
+@pytest.mark.parametrize("distance", [200, 400, 700, 1000])
+def test_not_for_nothing(personality, distance):
+  d = Drive(50, personality, a_model=-0.05).raise_to(150)  # the model itself doesn't speed up
+  d.slow = limit_ahead(50 / 3.6, distance, personality)
+  top, held = until_it_brakes(d)
+  assert top < 145.
+  if top > 55.:
+    assert held > HOLD_S[personality] * 0.8
+
+
+def test_more_in_sport_than_in_eco():
+  tops = []
+  for personality in PERSONALITIES:
+    d = Drive(50, personality).raise_to(100)
+    d.slow = limit_ahead(50 / 3.6, 500, personality)
+    tops.append(until_it_brakes(d)[0])
+  assert tops[0] + 5 < tops[1] < tops[2] - 5
+
+
+def test_it_only_holds_when_its_close_and_goes_on_afterwards():
+  d = Drive(60).raise_to(100)
+  d.slow = Slow(50 / 3.6, 150, 1.)
+  d.run(4.)
+  assert d.kph == pytest.approx(60, abs=1)
+  d.slow = None
+  d.run(15.)
+  assert d.kph > 90
+
+
+def test_a_limit_far_away_or_not_lower_changes_nothing():
+  for slow in (Slow(50 / 3.6, 3000, 1.), Slow(100 / 3.6, 100, 1.), Slow(50 / 3.6, 0., 1.)):
+    assert worth_accel(70 / 3.6, 100 / 3.6, [slow], Personality.standard) is None
+  assert worth_accel(70 / 3.6, 100 / 3.6, [], Personality.standard) is None
+
+
+def test_up_to_a_limit_that_is_higher_than_the_speed():
+  assert worth_speed(50 / 3.6, Slow(80 / 3.6, 50, 1.), 1., 15.) == pytest.approx(80 / 3.6)
+
+
+def test_the_closest_one_counts():
+  slows = [Slow(50 / 3.6, 2000, 1.), Slow(50 / 3.6, 100, 1.)]
+  assert worth_accel(70 / 3.6, 100 / 3.6, slows, Personality.standard) == 0.
+
+
+def test_it_never_brakes():
+  d = Drive(80, a_model=0.05).raise_to(100)
+  d.slow = Slow(30 / 3.6, 60, 1.)
+  before = d.v
+  d.run(1.5)
+  assert d.v >= before - 0.01

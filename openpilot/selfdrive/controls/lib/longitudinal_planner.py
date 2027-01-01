@@ -146,7 +146,7 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
       output_a_target_e2e = self.speed_lock.lift_e2e(sm['modelV2'], output_a_target_e2e, self.a_cruise, v_hold, curve_offset, self.source)
     else:  # nor right after a higher set speed
       output_a_target_e2e = self.speed_up.lift(sm, output_a_target_e2e, self.a_cruise, prev_output_a_target, curve_offset, self.source,
-                                               self.eco_roll.a_roll, a_junction is not None)
+                                               self.eco_roll.a_roll, a_junction is not None, self.slows_ahead(sm))
 
     candidates = [(output_a_target_mpc, self.mpc.source, output_should_stop_mpc),
                   (self.a_cruise, LongitudinalPlanSource.cruise, cruise_should_stop),

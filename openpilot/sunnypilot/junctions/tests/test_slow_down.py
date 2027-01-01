@@ -141,6 +141,16 @@ def test_the_driver_ends_it_for_this_junction_only():
   assert d.v / KPH == pytest.approx(30, abs=2)
 
 
+def test_what_it_knows_ahead():
+  d = Drive(50, 300, sign="stop")
+  d.step()
+  assert d.s.target is None and [(round(t.speed / KPH), round(t.distance)) for t in d.s.ahead] == [(20, 300)]
+  d.known = False
+  for _ in range(40):
+    d.step()
+  assert d.s.ahead == []
+
+
 def test_too_late():
   assert Drive(100, 40, ends=True).to_junction().started is None
 

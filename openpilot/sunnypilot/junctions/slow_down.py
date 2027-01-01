@@ -17,7 +17,7 @@ LaneChangeState = log.LaneChangeState
 KPH = 1 / 3.6
 SPEED = 30. * KPH
 STOP_SPEED = 20. * KPH
-DECEL = {Personality.relaxed: 1.2, Personality.standard: 1.5, Personality.aggressive: 1.8}  # m/s^2
+DECEL = {Personality.relaxed: 1.0, Personality.standard: 1.2, Personality.aggressive: 1.4}  # m/s^2
 MAX_START_M = 250.  # never slows down further away
 MAX_DECEL = 2.  # m/s^2, when it shows up late. If that isn't enough it's too late for this
 JERK = 1.5  # m/s^3
@@ -52,6 +52,7 @@ class SlowDown:
     self._blinker, self._blinker_s = 0, 0.
     self._since = {-1: OVERTAKING_S, 1: OVERTAKING_S}  # s since the turn signal to this side
     self._junctions: list[Junction] = []
+    self.ahead: list[Target] = []  # all it knows, also where the braking doesn't start yet
     self._known_s = 0.
     self._cancelled: float | None = None  # m to the junction the driver cancelled
     self._lost, self._lost_s = False, 0.  # the map doesn't have the target any more
@@ -73,8 +74,9 @@ class SlowDown:
       self._junctions, self._known_s = list(junctions), 0.
     if self.target is not None and self.target.blinker and (not blinker or changes_lane):
       self.target = None
+    self.ahead = self._find(v_ego, changes_lane) if self._known_s < KNOWN_S else []
     if self._known_s < KNOWN_S:
-      self._look(self._find(v_ego, changes_lane), v_ego, decel, junctions is not None)
+      self._look(self.ahead, v_ego, decel, junctions is not None)
     if cancel and self.target is not None:  # also one that would start just now
       self._cancelled, self.target = self.target.distance, None
     return self.target
@@ -149,6 +151,10 @@ class JunctionPlanner:
   @property
   def target(self) -> Target | None:
     return self._slow_down.target
+
+  @property
+  def ahead(self) -> list[Target]:
+    return self._slow_down.ahead
 
   def update(self, sm, engaged: bool, go_on: bool, a_prev: float) -> float | None:
     """engaged: cruise is on, also while the driver presses the gas.

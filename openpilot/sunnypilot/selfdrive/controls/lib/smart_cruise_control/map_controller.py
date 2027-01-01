@@ -28,6 +28,7 @@ TARGET_OFFSET = 1.0  # seconds - This controls how soon before the curve you rea
                      # done to keep the distance calculations consistent but results in the offset actually being less
                      # time than specified depending on how much of a speed differential there is between v_ego and the
                      # target velocity.
+CURVE_SPEED = (2.5 / 2.) ** 0.5  # mapd aims at 2 m/s^2 in curves, this at 2.5 like the vision part
 
 
 def velocities_from_param(param: str, params: Params):
@@ -40,7 +41,7 @@ def velocities_from_param(param: str, params: Params):
 
   velocities = json.loads(json_str)
 
-  return velocities
+  return [{**point, "velocity": point["velocity"] * CURVE_SPEED} for point in velocities]
 
 
 def calculate_accel(t, target_jerk, a_ego):
@@ -89,6 +90,7 @@ class SmartCruiseControlMap:
     self.gps_location_service = get_gps_location_service(self.params)
     self.last_position = Coordinate(0.0, 0.0)
     self.target_velocities = velocities_from_param("MapTargetVelocities", self.mem_params) or []
+    self.ahead: list[tuple[float, float]] = []  # m/s and m, the curves from here on
 
   def get_v_target_from_control(self) -> float:
     if self.is_active:
@@ -132,6 +134,7 @@ class SmartCruiseControlMap:
     # only look at values from our current position forward
     forward_points = self.target_velocities[min_idx:]
     forward_distances = distances[min_idx:]
+    self.ahead = [(max(p["velocity"], MIN_V), d) for p, d in zip(forward_points, forward_distances, strict=True)]
 
     # find velocities that we are within the distance we need to adjust for
     valid_velocities = []

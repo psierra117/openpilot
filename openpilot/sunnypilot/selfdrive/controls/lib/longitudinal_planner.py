@@ -10,7 +10,7 @@ from opendbc.car import structs
 from openpilot.common.constants import CV
 from openpilot.selfdrive.car.cruise import V_CRUISE_MAX
 from openpilot.selfdrive.controls.lib.curve_speed import CurveSpeed
-from openpilot.sunnypilot.junctions.slow_down import JunctionPlanner
+from openpilot.sunnypilot.junctions.slow_down import DECEL, JunctionPlanner
 from openpilot.sunnypilot.selfdrive.car.mqb import gateway_missing
 from openpilot.sunnypilot.selfdrive.controls.lib.curve_brake import CurveBrake
 from openpilot.sunnypilot.selfdrive.controls.lib.e2e_alerts_helper import E2EAlertsHelper
@@ -19,10 +19,11 @@ from openpilot.sunnypilot.selfdrive.controls.lib.smart_cruise_control.smart_crui
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.camera_limit import CameraLimit
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.early_limit import EarlyLimit
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.limit_pace import LimitPace
-from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.speed_limit_ahead import SpeedLimitBrake
+from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.speed_limit_ahead import SpeedLimitBrake, personality_index
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.speed_limit_assist import CRUISE_BUTTONS_MINUS, CRUISE_BUTTONS_PLUS, ButtonType, SpeedLimitAssist
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.speed_limit_resolver import SpeedLimitResolver
 from openpilot.sunnypilot.selfdrive.controls.lib.stop_hold import StopHold
+from openpilot.sunnypilot.selfdrive.controls.lib.worth_it import CURVE_DECEL, Slow, limit_ahead
 from openpilot.sunnypilot.selfdrive.selfdrived.events import EventsSP
 from openpilot.sunnypilot.models.helpers import get_active_bundle
 
@@ -127,6 +128,21 @@ class LongitudinalPlannerSP:
     # the first two end at the set speed or limit. Until then they also count while Smart Cruise Control slows the car for a curve
     self.speed_limit_a_min = min(a_min, firm, curve)
     return self.output_v_target, self.output_a_target
+
+  def slows_ahead(self, sm: messaging.SubMaster) -> list[Slow]:
+    """Where the map says that the car will have to slow down"""
+    personality = personality_index(sm['selfdriveState'].personality)
+    slows = [Slow(t.speed, t.distance, DECEL[personality]) for t in self.junctions.ahead]
+    if self.scc.map.enabled and sm[self.scc.map.gps_location_service].hasFix:  # otherwise the distances don't get shorter
+      slows += [Slow(speed, distance, CURVE_DECEL) for speed, distance in self.scc.map.ahead]
+    if self.sla.is_enabled:
+      ahead = self.resolver.ahead
+      limit, distance = ahead.coming
+      if limit <= 0. and self.sla.state == AssistState.preActive:  # the driver is being asked
+        limit, distance = ahead.lower_limit, ahead.remaining
+      if limit > 0.:
+        slows.append(limit_ahead(self.resolver.get_target_speed(limit), distance, personality))
+    return slows
 
   def _update_pace(self, CS, a_target: float, long_enabled: bool, long_override: bool) -> None:
     target, distance = 0., 0.

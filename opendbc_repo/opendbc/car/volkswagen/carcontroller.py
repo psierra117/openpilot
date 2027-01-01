@@ -6,6 +6,7 @@ from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.interfaces import CarControllerBase
 from opendbc.car.volkswagen import mebcan, mlbcan, mqbcan, pqcan
 from opendbc.car.volkswagen.values import CanBus, CarControllerParams, VolkswagenFlags
+from opendbc.sunnypilot.car.volkswagen.brake_prompt import BrakePrompt
 from opendbc.sunnypilot.car.volkswagen.eco_coasting import EcoCoasting
 from opendbc.sunnypilot.car.volkswagen.distance_display import DistanceDisplay
 from opendbc.sunnypilot.car.volkswagen.icbm import IntelligentCruiseButtonManagementInterface
@@ -64,6 +65,7 @@ class CarController(CarControllerBase, IntelligentCruiseButtonManagementInterfac
     self.gra_acc_counter_last = None
     self.hca_mitigation = HCAMitigation(self.CCP)
     self.distance_display = DistanceDisplay(DT_CTRL)
+    self.brake_prompt = BrakePrompt(CP_SP)
     self.eco_coasting = EcoCoasting(CP_SP, self.CCP.ACC_CONTROL_STEP * DT_CTRL)
 
   def update(self, CC, CC_SP, CS, now_nanos):
@@ -200,7 +202,9 @@ class CarController(CarControllerBase, IntelligentCruiseButtonManagementInterfac
         # FIXME: PQ may need to use the on-the-wire mph/kmh toggle to fix rounding errors
         # FIXME: Detect clusters with vEgoCluster offsets and apply an identical vCruiseCluster offset
         set_speed = hud_control.setSpeed * CV.MS_TO_KPH
-        kwargs = {"show_distance": show_distance} if self.CCS is mqbcan else {}
+        # the flag is only set for MQB
+        press_brake = self.brake_prompt.update(CS, CC, CC_SP)
+        kwargs = {"show_distance": show_distance, "press_brake": press_brake} if self.CCS is mqbcan else {}
         can_sends.append(self.CCS.create_acc_hud_control(self.packer_pt, self.CAN.pt, acc_hud_status, set_speed,
                                                          lead_distance, hud_control.leadDistanceBars, **kwargs))
 
