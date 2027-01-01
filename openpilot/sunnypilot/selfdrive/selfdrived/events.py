@@ -232,13 +232,13 @@ EVENTS_SP: dict[int, dict[str, Alert | AlertCallbackType]] = {
       Priority.LOW, VisualAlert.none, AudibleAlertSP.promptSingleHigh, 5.),
   },
 
-  # only the sound, the speed limit sign glows red
+  # only the sound, the speed limit sign glows red. LOW: must never cover the orange driver monitoring alerts, they are MID
   EventNameSP.speedLimitTooFast: {
     ET.WARNING: Alert(
       "",
       "",
       AlertStatus.normal, AlertSize.none,
-      Priority.MID, VisualAlert.none, AudibleAlert.prompt, 1.),
+      Priority.LOW, VisualAlert.none, AudibleAlert.prompt, 1.),
   },
 
   EventNameSP.e2eChime: {
@@ -265,11 +265,12 @@ EVENTS_SP: dict[int, dict[str, Alert | AlertCallbackType]] = {
       Priority.LOW, VisualAlert.none, AudibleAlert.prompt, 2.),
   },
 
+  # LOW: must never cover the orange driver monitoring alerts, they are MID
   EventNameSP.standstillPressBrake: {
     ET.WARNING: Alert(
       "Press Brake to Hold",
       "The Car May Roll",
       AlertStatus.userPrompt, AlertSize.mid,
-      Priority.MID, VisualAlert.none, AudibleAlert.promptRepeat, .2),
+      Priority.LOW, VisualAlert.none, AudibleAlert.promptRepeat, .2),
   },
 }
