@@ -32,19 +32,6 @@ sections:
     title: comma connect
     description: Uploads drives and logs to comma and keeps a connection to its servers. When off, drives are still recorded on the device.
       Turned on again, it also uploads the drives still on the device.
-  - key: PauseVideoSecureAreas
-    widget: toggle
-    title: No Video at Military Sites & Airports
-    description: Records no video there, from no camera. The log is still written. Without GPS the last known
-      position counts. If it was close to such a place, video waits for GPS. The areas
-      are downloaded while the car is off, for the country chosen for the maps. Without them, and in other countries, no video is recorded.
-  - key: SecureAreasStatus
-    widget: info
-    title: Secure Areas
-    visibility:
-    - type: param
-      key: PauseVideoSecureAreas
-      equals: true
   - key: OnroadUploads
     widget: toggle
     title: Onroad Uploads

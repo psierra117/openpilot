@@ -13,7 +13,7 @@ This is a personal, **unofficial** fork of sunnypilot `staging`. It is not suppo
 **Credit:** Speed Lock was created by [eyezenheim2](https://github.com/eyezenheim2/openpilot) (MIT license). All credit for the idea and the original code goes to them. This fork ports it to sunnypilot and adds more cautious rules, so problems here are not theirs.
 
 ### New settings
-All of them are off by default.
+All of them are off by default. The experimental ones are in Developer, in the folders Cruise, Speed Limits, Buttons & Gear Selector and Visuals, on the device (all settings) and in the sunnylink app.
 
 | Setting | What it does | Available on |
 |---|---|---|

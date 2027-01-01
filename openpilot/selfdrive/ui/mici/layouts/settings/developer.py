@@ -6,6 +6,7 @@ from openpilot.selfdrive.ui.mici.widgets.button import BigButton, BigToggle, Big
 from openpilot.selfdrive.ui.mici.widgets.dialog import BigDialog, BigInputDialog, BigConfirmationCircleButton
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.selfdrive.ui.layouts.settings.common import restart_needed_callback
+from openpilot.selfdrive.ui.sunnypilot.mici.layouts.traffic_sign_recognition import TrafficSignRecognitionToggle
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.selfdrive.ui.widgets.ssh_key import SshKeyFetcher
 
@@ -90,6 +91,13 @@ class DeveloperLayoutMici(NavScroller):
                                               toggle_callback=lambda checked: (gui_app.set_show_touches(checked), gui_app.set_show_fps(checked)),
                                               description="Show touch locations and the UI frame rate.")
 
+    self._speed_lock_toggle = BigParamControl("speed lock (experimental)", "GasHoldSetSpeed",
+                                              description="Hold the gas for 3 seconds and let go to keep that speed, or the set speed if it's higher.\n" +
+                                                          "Overrides the driving model's gentle slowing when no car is ahead.\n" +
+                                                          "Only from 40 to 112 km/h (25 to 70 mph). The brake or a cruise button ends it.")
+    self._speed_lock_toggle.set_visible(lambda: ui_state.CP is None or (ui_state.has_longitudinal_control and ui_state.is_offroad()))
+    self._traffic_sign_recognition = TrafficSignRecognitionToggle()
+
     self._scroller.add_widgets([
       self._adb_toggle,
       self._ssh_toggle,
@@ -100,6 +108,8 @@ class DeveloperLayoutMici(NavScroller):
       self._alpha_long_toggle,
       self._debug_mode_toggle,
       self._navigation_toggle,
+      self._speed_lock_toggle,
+      self._traffic_sign_recognition,
     ])
 
     # Toggle lists
@@ -112,6 +122,7 @@ class DeveloperLayoutMici(NavScroller):
       ("AlphaLongitudinalEnabled", self._alpha_long_toggle),
       ("ShowDebugInfo", self._debug_mode_toggle),
       ("NavigationEnabled", self._navigation_toggle),
+      ("GasHoldSetSpeed", self._speed_lock_toggle),
     )
     onroad_blocked_toggles = (self._adb_toggle, self._joystick_toggle)
     release_blocked_toggles = (self._joystick_toggle, self._long_maneuver_toggle, self._lat_maneuver_toggle, self._alpha_long_toggle, self._navigation_toggle)
@@ -164,6 +175,8 @@ class DeveloperLayoutMici(NavScroller):
       self._long_maneuver_toggle.set_enabled(False)
       self._lat_maneuver_toggle.set_enabled(False)
       self._alpha_long_toggle.set_visible(False)
+
+    self._traffic_sign_recognition.refresh()
 
     # Refresh toggles from params to mirror external changes
     for key, item in self._refresh_toggles:
