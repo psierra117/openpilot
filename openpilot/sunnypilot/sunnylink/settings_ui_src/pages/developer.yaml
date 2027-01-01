@@ -213,7 +213,8 @@ sections:
     title: Speed-Up Helper (Experimental)
     description: After a higher limit, + or RESUME the car speeds up steadily to the set speed on a clear road, also where the driving model
       would hesitate. How fast depends on the driving personality. It also helps when the car falls behind the set speed for no reason.
-      When off, the driving model alone decides how fast the car speeds up.
+      Shortly before a lower limit, curve or junction that the map knows it only holds the speed. When off, the driving model alone decides
+      how fast the car speeds up.
     visibility:
     - type: capability
       field: volkswagen_mqb
@@ -271,7 +272,7 @@ sections:
     description: Turn this on if your car shows an ACC error while standing behind another car. A chime and an on-screen alert
       ask you to press the brake while sunnypilot stops the car, and it can only be resumed once the car rolls or you press
       the gas. This affects ACC with Follow to Stop, which can't hold the car at a standstill. The alert doesn't hold the car
-      either. On PQ platform cars this is still to be tested.
+      either. On MQB cars the instrument cluster asks for the brake as well, already below 5 km/h behind a standing car. On PQ platform cars this is still to be tested.
     visibility:
     - type: any
       conditions:

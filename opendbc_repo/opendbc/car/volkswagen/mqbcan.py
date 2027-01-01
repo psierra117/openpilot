@@ -129,13 +129,17 @@ def create_acc_accel_control(packer, bus, acc_type, acc_enabled, accel, acc_cont
   return commands
 
 
-def create_acc_hud_control(packer, bus, acc_hud_status, set_speed, lead_distance, distance, show_distance=False):
+ACC_TEXT_PRESS_BRAKE = 58
+
+
+def create_acc_hud_control(packer, bus, acc_hud_status, set_speed, lead_distance, distance, show_distance=False, press_brake=False):
   values = {
     "ACC_Status_Anzeige": acc_hud_status,
     "ACC_Wunschgeschw_02": set_speed if set_speed < 250 else 327.36,
     "ACC_Gesetzte_Zeitluecke": max(2 * distance - 1, 1),  # the cluster has five steps: 1, 3 and 5
     "ACC_Anzeige_Zeitluecke": show_distance,
-    "ACC_Display_Prio": 1 if show_distance else 3,
+    "ACC_Display_Prio": 1 if show_distance or press_brake else 3,
+    "ACC_Texte_Primaeranz": ACC_TEXT_PRESS_BRAKE if press_brake else 0,
     "ACC_Abstandsindex": lead_distance,
   }
 

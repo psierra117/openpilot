@@ -8,9 +8,13 @@ car down a lot, for example for a village: then it's over until the driver asks 
 turning cruise off end it too, a lower set speed only when the car is about there. After the gas pedal it goes on, or starts,
 if the car is still below the set speed.
 
+It doesn't speed up for nothing: shortly before the next lower limit, curve or junction it only holds the speed, see worth_it.py.
+
 It also starts when the car falls a little behind the set speed for no reason, and then holds that speed. Not when a car ahead, a
 curve or the model has slowed it down by more than SLOWED: the road may be a slower one now, so the driver has to ask.
 """
+from collections.abc import Iterable
+
 import numpy as np
 
 from openpilot.cereal import custom
@@ -21,6 +25,7 @@ from openpilot.common.swaglog import cloudlog
 from openpilot.selfdrive.modeld.constants import ModelConstants
 from openpilot.sunnypilot import PARAMS_UPDATE_PERIOD
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.speed_limit_ahead import RAISE_ACCEL, Personality, personality_index
+from openpilot.sunnypilot.selfdrive.controls.lib.worth_it import Slow, worth_accel
 
 LongitudinalPlanSource = custom.LongitudinalPlanSP.LongitudinalPlanSource
 PARAM = "MqbSpeedUp"
@@ -122,9 +127,9 @@ class SpeedUp:
     self.active, self._holds, self._lifted_s = True, holds, 0.
 
   def lift(self, sm, a_model: float, a_cruise: float, a_prev: float, curve_offset: float, source,
-           a_roll: float | None = None, junction: bool = False) -> float:
+           a_roll: float | None = None, junction: bool = False, slows_ahead: Iterable[Slow] = ()) -> float:
     """The model's acceleration, or a higher one towards the set speed. a_roll: the car may roll freely, with this one.
-    junction: the car slows down for one, that counts like the model slowing it down"""
+    junction: the car slows down for one, that counts like the model slowing it down. slows_ahead: where it has to, later"""
     self._scc_s = self._scc_s + self.dt if source in SCC_SOURCES else 0.
     tight = sm['carState'].vEgo ** 2 * abs(sm['controlsState'].curvature) > LATERAL_ACCEL
     self._since_curve = 0. if self._scc_s >= SCC_S or tight else self._since_curve + self.dt
@@ -140,6 +145,9 @@ class SpeedUp:
     personality = personality_index(sm['selfdriveState'].personality)
     if self.active and not self._over:
       a = min(RAISE_ACCEL[personality], a_cruise)
+      worth = worth_accel(sm['carState'].vEgo, self._set_speed, slows_ahead, personality)
+      if worth is not None:
+        a = min(a, worth)
     elif a_roll is not None and self._free_s > FELL_S:
       a = min(a_roll, a_cruise)
     else:
