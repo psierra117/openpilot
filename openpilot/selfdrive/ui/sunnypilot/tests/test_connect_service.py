@@ -2,9 +2,8 @@ import pytest
 
 from openpilot.common.params import Params
 from openpilot.selfdrive.ui.mici.widgets.dialog import BigConfirmationDialog, BigInputDialog
-from openpilot.selfdrive.ui.sunnypilot.mici.layouts import all_settings, connect_service
-from openpilot.selfdrive.ui.sunnypilot.tests.test_all_settings import pushed, tile  # noqa: F401
-from openpilot.selfdrive.ui.ui_state import ui_state
+from openpilot.selfdrive.ui.sunnypilot.mici.layouts import additional_settings, connect_service
+from openpilot.selfdrive.ui.sunnypilot.tests.test_additional_settings import pushed, tile  # noqa: F401
 from openpilot.sunnypilot.local_connect import Service
 from openpilot.system.ui.widgets.nav_widget import NavWidget
 
@@ -26,43 +25,35 @@ def tap(button):
   button._click_callback()
 
 
-def choose(params, service):
-  """The ways to choose it: the network page and all settings"""
-  def network_page():
-    button = connect_service.ConnectServiceButton()
-    tap(button)
-    return lambda stack: stack[-1]._tiles[service]._toggle_callback(True)
-
-  def settings_page():
-    settings = all_settings.make_settings()
-    settings.refresh()
-    page = all_settings.OptionPage(tile(settings, "ConnectService"))
-    option = next(t for t in page._scroller.items if isinstance(t, all_settings.OptionTile) and t._option["value"] == service)
-    return lambda _: option._on_select(True)
-  return network_page, settings_page
+def choose(service):
+  settings = additional_settings.make_settings()
+  settings.refresh()
+  page = additional_settings.OptionPage(tile(settings, "ConnectService"))
+  option = next(t for t in page._scroller.items if isinstance(t, additional_settings.OptionTile) and t._option["value"] == service)
+  option._on_select(True)
 
 
-@pytest.mark.parametrize("way", [0, 1])
-def test_comma_connect_only_after_the_confirmation(params, pushed, monkeypatch, way):  # noqa: F811
+def test_comma_connect_only_after_the_confirmation(params, pushed, monkeypatch):  # noqa: F811
   written = []
   put = Params.put
   monkeypatch.setattr(Params, "put", lambda self, key, value, **kwargs: (written.append((key, value)), put(self, key, value, **kwargs)))
   params.put("ConnectService", int(Service.off), block=True)
-  choose(params, Service.local)[way]()(pushed)
+  choose(Service.local)
   assert params.get("ConnectService") == Service.local and not any(isinstance(w, BigConfirmationDialog) for w in pushed)
   assert ("ConnectService", 0) not in written
 
-  choose(params, Service.comma)[way]()(pushed)
+  choose(Service.comma)
   assert isinstance(pushed[-1], BigConfirmationDialog) and params.get("ConnectService") == Service.local
   pushed[-1]._on_confirm()
   assert params.get("ConnectService") == Service.comma
 
 
 def test_pairing_from_the_tile(params, pushed, monkeypatch):  # noqa: F811
-  params.put("ConnectService", int(Service.local), block=True)
   params.put("LocalConnectPairing", {"address": "10.0.0.10"}, block=True)
-  button = connect_service.LocalConnectButton()
-  assert button._local and button.value == "Starting..."
+  settings = additional_settings.make_settings()
+  settings.refresh()
+  button = tile(settings, "ConnectPairNewServer")
+  assert isinstance(button, additional_settings.PairTile)
   tap(button)
   search, enter = pushed[-1]._scroller.items
   tap(enter)
@@ -74,26 +65,13 @@ def test_pairing_from_the_tile(params, pushed, monkeypatch):  # noqa: F811
   tap(search)
   assert params.get_bool("ConnectPairNewServer")
 
-  for pairing, sync, text in (("Not paired", "Not paired", "Tap to pair"),
-                              ("Code 1234 5678", "12 files left", "Code 1234 5678"), ("Paired", "12 files left", "12 files left")):
-    params.put("ConnectPairingStatus", pairing, block=True)
-    params.put("ConnectSyncStatus", sync, block=True)
-    button.refresh()
-    assert button.value == text
-  monkeypatch.setattr(ui_state, "started", True)
-  button.refresh()
-  assert button.value == "Waits for car off"
-  params.put("ConnectService", int(Service.off), block=True)
-  button.refresh()
-  assert not button._local
-
 
 def test_app_rows_only_with_local_connect(params):
-  sections = [s for p in all_settings.load_settings()["panels"] for s in p["sections"]]
-  items = {i["key"]: i for s in sections for i in all_settings.flatten_section(s)}
+  sections = [s for p in additional_settings.load_settings()["panels"] for s in p["sections"]]
+  items = {i["key"]: i for s in sections for i in additional_settings.flatten_section(s)}
   for service in Service:
     params.put("ConnectService", int(service), block=True)
-    settings = all_settings.make_settings()
+    settings = additional_settings.make_settings()
     settings.refresh()
     for key in ("ConnectSyncStatus", "ConnectPairingStatus", "ConnectPairNewServer"):
       assert settings.visible(items[key]) == (service == Service.local)

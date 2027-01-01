@@ -5,7 +5,8 @@ from opendbc.car.structs import car
 from openpilot.common.constants import CV
 from openpilot.common.params import Params
 from openpilot.selfdrive.car.cruise import V_CRUISE_UNSET, VCruiseHelper
-from openpilot.sunnypilot.selfdrive.car.vag_stalk import distance_button_released, separate_distance_buttons_enabled, step_personality, vag_stalk_enabled
+from openpilot.sunnypilot.selfdrive.car.vag_stalk import (distance_button_released, migrate, separate_distance_buttons_enabled, step_personality,
+                                                           vag_stalk_enabled)
 
 ButtonEvent = car.CarState.ButtonEvent
 B = ButtonEvent.Type
@@ -249,12 +250,26 @@ def test_only_on_mqb():
   assert not standstill_brake_alert_enabled(car.CarParams(brand="toyota", openpilotLongitudinalControl=True), params)
 
 
-@pytest.mark.parametrize("stock_buttons,separate,expected", [(True, True, True), (True, False, False), (False, True, False)])
-def test_separate_distance_buttons(stock_buttons, separate, expected):
+@pytest.mark.parametrize("mode,on,separate", [(None, False, False), (0, False, False), (1, True, False), (2, True, True)])
+def test_modes(mode, on, separate):
   params = Params()
-  params.put_bool("VagStalkBehavior", stock_buttons, block=True)
+  params.remove("VagStalkBehavior")
+  if mode is not None:
+    params.put("VagStalkBehavior", mode, block=True)
+  CP = car.CarParams(brand="volkswagen", openpilotLongitudinalControl=True)
+  assert (vag_stalk_enabled(CP, params), separate_distance_buttons_enabled(CP, params)) == (on, separate)
+
+
+@pytest.mark.parametrize("buttons,separate,expected", [(True, True, 2), (True, False, 1), (False, True, 0), (None, True, None)])
+def test_the_old_distance_setting_is_kept(buttons, separate, expected):
+  params = Params()
+  params.remove("VagStalkBehavior")
+  if buttons is not None:
+    params.put_bool("VagStalkBehavior", buttons, block=True)  # as it was stored before
   params.put_bool("MqbSeparateDistanceButtons", separate, block=True)
-  assert separate_distance_buttons_enabled(car.CarParams(brand="volkswagen", openpilotLongitudinalControl=True), params) == expected
+  for _ in range(2):
+    migrate(params)
+    assert params.get("VagStalkBehavior") == expected and params.get("MqbSeparateDistanceButtons") is None
 
 
 def test_every_distance_button_cycles_without_it():

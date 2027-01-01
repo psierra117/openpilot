@@ -65,7 +65,7 @@ class ModularAssistiveDrivingSystem:
     self.paused_by_gear = False
 
   def read_manual_gear_pauses(self) -> bool:
-    return is_mqb(self.CP.brand, self.CP.flags) and self.params.get_bool("MqbManualGearPausesSteering")
+    return is_mqb(self.CP.brand, self.CP.flags) and self.params.get_bool("MqbPersonalityFromGear")
 
   def read_params(self):
     self.manual_gear_pauses = self.read_manual_gear_pauses()

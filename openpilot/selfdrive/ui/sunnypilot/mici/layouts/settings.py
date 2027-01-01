@@ -9,7 +9,7 @@ from openpilot.selfdrive.ui.mici.layouts.settings.settings import SettingsBigBut
 from openpilot.selfdrive.ui.mici.layouts.settings.device.device_layout import DeviceLayoutMici
 from openpilot.selfdrive.ui.mici.widgets.button import BigCircleButton
 from openpilot.selfdrive.ui.mici.widgets.dialog import BigConfirmationDialog, BigDialog
-from openpilot.selfdrive.ui.sunnypilot.mici.layouts.all_settings import open_all_settings
+from openpilot.selfdrive.ui.sunnypilot.mici.layouts.additional_settings import open_additional_settings
 from openpilot.selfdrive.ui.sunnypilot.mici.layouts.sunnylink import SunnylinkLayoutMici
 from openpilot.selfdrive.ui.sunnypilot.mici.layouts.models import ModelsLayoutMici
 from openpilot.selfdrive.ui.sunnypilot.mici.layouts.bluetooth import BluetoothLayoutMici
@@ -52,11 +52,11 @@ class SettingsLayoutSP(OP.SettingsLayout):
     models_btn = SettingsBigButton(tr("models"), "", gui_app.texture("../../sunnypilot/selfdrive/assets/offroad/icon_models.png", ICON_SIZE, ICON_SIZE))
     models_btn.set_click_callback(lambda: gui_app.push_widget(models_panel))
 
-    all_settings_cache: dict = {}
-    all_settings_btn = SettingsBigButton(tr("all settings"), "",
-                                         gui_app.texture("../../sunnypilot/selfdrive/assets/offroad/icon_toggle.png", ICON_SIZE, ICON_SIZE))
-    all_settings_btn.set_click_callback(lambda: open_all_settings(all_settings_cache))
-    all_settings_btn.set_visible(ui_state.is_offroad)
+    additional_settings_cache: dict = {}
+    additional_settings_btn = SettingsBigButton(tr("additional settings"), "",
+                                                gui_app.texture("../../sunnypilot/selfdrive/assets/offroad/icon_toggle.png", ICON_SIZE, ICON_SIZE))
+    additional_settings_btn.set_click_callback(lambda: open_additional_settings(additional_settings_cache))
+    additional_settings_btn.set_visible(ui_state.is_offroad)
 
     network_btn = self._scroller._items[1]
     bluetooth_panel = BluetoothLayoutMici()
@@ -83,7 +83,7 @@ class SettingsLayoutSP(OP.SettingsLayout):
     items.insert(1, models_btn)
     items.insert(5, sunnylink_btn)
     items.insert(items.index(network_btn) + 1, bluetooth_btn)
-    items.insert(items.index(models_btn) + 1, all_settings_btn)
+    items.insert(items.index(models_btn) + 1, additional_settings_btn)
 
     # front slots (only one ever visible at a time): exit-always-offroad, then enable-onroad
     items.insert(0, self._enable_offroad_btn_onroad)

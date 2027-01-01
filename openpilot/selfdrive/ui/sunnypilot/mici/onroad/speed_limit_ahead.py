@@ -3,7 +3,7 @@ Speed limits as small road signs at the top left of the comma four, while the se
 The current limit, as long as one is known and the Speed Limit mode isn't off. With a glow while Speed Limit Assist drives with
 it: green at about the limit, yellow above it, red when the driver should brake, blue while the car speeds up to it, white when
 something holds it back. Without a glow it doesn't count: declined, or the driver chose another speed.
-The map's next limit and the distance to it are to the right, with ShowNextSpeedLimit or when RESUME takes it now ("RES").
+The map's next limit and the distance to it are to the right, with Predictive Speed Limits or when RESUME takes it now ("RES").
 While Speed Limit Assist asks to confirm a limit, only that one is shown, with the distance if it's still ahead.
 """
 import raylib_nb as rl

@@ -107,11 +107,6 @@ sections:
     description: 'A chime and on-screen alert will play when you are stopped, and the vehicle in front of you start moving.
       On-screen visual alert is only available on comma 3X. Note: This chime is only designed as a notification. It is the
       driver''s responsibility to observe their environment and make decisions accordingly.'
-  - key: ShowNextSpeedLimit
-    widget: toggle
-    title: Show Next Speed Limit
-    description: On the comma four, show the next speed limit from the map as a sign with the distance to it. It is to the right
-      of the current limit. When off, it only appears while RESUME takes it early. It does not affect driving. The OpenStreetMap database of the location must be downloaded.
   - key: RainbowMode
     widget: toggle
     title: Tesla Rainbow Mode

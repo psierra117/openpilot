@@ -1,11 +1,8 @@
-import raylib_nb as rl
-
 from openpilot.selfdrive.ui.mici.layouts.settings.network import EsimNetworkButton, WifiNetworkButton
 from openpilot.selfdrive.ui.mici.layouts.settings.network.esim_ui import EsimUI
 from openpilot.selfdrive.ui.mici.layouts.settings.network.wifi_ui import WifiUIMici
 from openpilot.selfdrive.ui.mici.widgets.button import BigButton, BigMultiToggle, BigParamControl, BigToggle
 from openpilot.selfdrive.ui.mici.widgets.dialog import BigInputDialog
-from openpilot.selfdrive.ui.sunnypilot.mici.layouts.connect_service import ConnectServiceButton, LocalConnectButton
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.system.ui.lib.cellular_manager import CellularManager
@@ -93,15 +90,9 @@ class NetworkLayoutMici(NavScroller):
     # ******** Cellular metered toggle ********
     self._cellular_metered_btn = BigParamControl("cellular metered", "GsmMetered", description="Prevent large uploads over the cellular connection.")
 
-    self._connect_service = ConnectServiceButton()
-    self._local_connect = LocalConnectButton()
-    self._connect_shown = 0.0
-
     # Main scroller ----------------------------------
     self._scroller.add_widgets([
       self._wifi_button,
-      self._connect_service,
-      self._local_connect,
       self._esim_button,
       self._network_metered_btn,
       self._tethering_toggle_btn,
@@ -113,11 +104,6 @@ class NetworkLayoutMici(NavScroller):
       # */
     ])
 
-  def _show_connect(self):
-    self._connect_service.refresh()
-    self._local_connect.refresh()
-    self._connect_shown = rl.get_time()
-
   def _update_state(self):
     super()._update_state()
 
@@ -127,13 +113,9 @@ class NetworkLayoutMici(NavScroller):
     self._apn_btn.set_visible(show_cell_settings)
     self._cellular_metered_btn.set_visible(show_cell_settings)
 
-    if rl.get_time() - self._connect_shown > 2.:
-      self._show_connect()
-
   def show_event(self):
     super().show_event()
     self._wifi_manager.set_active(True)
-    self._show_connect()
 
     # Process wifi and esim callbacks while at any point in the nav stack
     gui_app.add_nav_stack_tick(self._wifi_manager.process_callbacks)
