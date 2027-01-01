@@ -160,6 +160,7 @@ class UIStateSP:
     self.onroad_brightness_timer_param = self.params.get("OnroadScreenOffTimer", return_default=True)
     self.rainbow_path = self.params.get_bool("RainbowMode")
     self.show_next_speed_limit = self.params.get_bool("SpeedLimitAssistPredictive")
+    self.lead_display_test = self.params.get_bool("MqbLeadDisplayTest")
     self.tsr_mode = get_tsr_mode(self.params)
     self.vag_stalk = self.CP is not None and vag_stalk_enabled(self.CP, self.params)
     self.road_name_toggle = self.params.get_bool("RoadNameToggle")

@@ -8,6 +8,7 @@ import raylib_nb as rl
 
 from openpilot.selfdrive.ui.mici.onroad.hud_renderer import HudRenderer, _draw_text
 from openpilot.selfdrive.ui.sunnypilot.mici.onroad.junction_icon import JunctionIcon
+from openpilot.selfdrive.ui.sunnypilot.mici.onroad.lead_display_test import LeadDisplayTestScreen
 from openpilot.selfdrive.ui.sunnypilot.mici.onroad.leaf_icon import LeafIcon
 from openpilot.selfdrive.ui.sunnypilot.mici.onroad.no_video_icon import NoVideoIcon
 from openpilot.selfdrive.ui.sunnypilot.mici.onroad.speed_limit_ahead import SpeedLimitAheadSign
@@ -23,6 +24,7 @@ class HudRendererSP(HudRenderer):
     self.no_video_icon = NoVideoIcon()
     self.junction_icon = JunctionIcon()
     self.leaf_icon = LeafIcon()
+    self.lead_display_test = LeadDisplayTestScreen()
     self._sp_engaged: bool = False
 
   def _update_state(self) -> None:
@@ -43,3 +45,4 @@ class HudRendererSP(HudRenderer):
     self.junction_icon.render(rect, top_hidden)
     self.leaf_icon.render(rect, top_hidden)
     self.blind_spot_indicators.render(rect)
+    self.lead_display_test.render(rect, hidden=not self._can_draw_top_icons)
