@@ -148,8 +148,7 @@ def test_draws_the_condition(mocker, extra, asking, expected):
   (0.2, 2, 1, False, False, "white"),  # Speed Limit Assist isn't on, nothing is offered
   (3., 2, 3, False, False, None),  # no pictures
   (0.2, 2, 3, True, False, None),  # the set speed is there
-  (0.2, 2, 3, False, True, "green"),  # below a sign
-  (3., 2, 3, False, True, None),
+  (0.2, 2, 3, False, True, None),  # not together with a sign
 ])
 def test_the_eye(mocker, picture_age, tsr, sla, hidden, sign_shown, expected):
   mocker.patch.object(sign_module.gui_app, "font", return_value=None)
@@ -172,7 +171,7 @@ def test_the_eye(mocker, picture_age, tsr, sla, hidden, sign_shown, expected):
   assert not sign._broken and draw.called == (expected is not None)
   if expected:
     position, color = draw.call_args.args[1], draw.call_args.args[-1]
-    assert (position.y > sign_module.MARGIN + 2 * sign_module.RADIUS) == sign_shown and draw.call_count == 1
+    assert position.y < sign_module.MARGIN + 2 * sign_module.RADIUS and draw.call_count == 1
     assert (color.r == 255) == (expected == "white")
 
 

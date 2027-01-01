@@ -8,7 +8,7 @@ While Speed Limit Assist asks to confirm a limit, only that one is shown, with t
 With TrafficSignRecognition: also each limit the camera reads, until it ends or for a certain distance. It's beside the limit
 in use if that is another one. A clock: only at times, a drop: when wet, an arrow with m: for a certain distance, a question
 mark: the supplementary sign wasn't clear. A small eye or map at the sign says where a limit comes from. A roadworks sign:
-the camera's limit belongs to roadworks. An eye below the sign, or in its place, says that it's looking for signs: white if
+the camera's limit belongs to roadworks. An eye in the sign's place, when there's none, says that it's looking for signs: white if
 it only shows them, green if they are offered to Speed Limit Assist.
 """
 import json
@@ -57,7 +57,6 @@ CAMERA_SIGN_S, CAMERA_NEXT_S = 8., 4.  # shorter if another one is waiting
 CAMERA_OLD_S = 12.
 EYE_SIZE = (48, 34)
 SOURCE_EYE_SIZE = (34, 24)
-EYE_BELOW = 70  # from the sign's center
 NEXT_GAP = 34  # between two signs
 EYE_TIMEOUT_S = 2.  # it sends a message after each picture
 EYE_OPACITY = 0.6
@@ -222,9 +221,8 @@ class SpeedLimitAheadSign:
     self._limit_text = ""
     self._distance_text = ""
     self._condition = ""
-    self._eyes: dict = {}
+    self._eye: rl.Texture | None = None
     self._eye_filter = FirstOrderFilter(0., 0.1, 1 / gui_app.target_fps)
-    self._small_eye_filter = FirstOrderFilter(0., 0.1, 1 / gui_app.target_fps)
     self._last_picture = -EYE_TIMEOUT_S
 
   def update(self) -> None:
@@ -298,7 +296,7 @@ class SpeedLimitAheadSign:
       self._next_limit = next_limit
     if other_beside and camera_sign is not None:
       self._other_sign = camera_sign
-    self._draw_eye(rect, not hidden and not show and alpha < 0.05, not hidden and show)
+    self._draw_eye(rect, not hidden and not show and alpha < 0.05)
     if alpha < 1e-2 or not self._limit_text:
       return
 
@@ -384,20 +382,17 @@ class SpeedLimitAheadSign:
       rl.draw_line_ex(rl.Vector2(center.x + x1, center.y + y1), rl.Vector2(center.x + x2, center.y + y2), width, black)
     triangle(6., 3.5, 0., 5.2, 3.5, black)
 
-  def _draw_eye(self, rect: rl.Rectangle, free: bool, below: bool) -> None:
-    """Traffic Sign Recognition is running: not only turned on, pictures are being looked at. Smaller below a sign"""
-    running = time.monotonic() - self._last_picture < EYE_TIMEOUT_S
+  def _draw_eye(self, rect: rl.Rectangle, free: bool) -> None:
+    """Traffic Sign Recognition is running: not only turned on, pictures are being looked at. Only without a sign"""
+    alpha = self._eye_filter.update(free and time.monotonic() - self._last_picture < EYE_TIMEOUT_S)
+    if alpha < 1e-2:
+      return
+    if self._eye is None:
+      self._eye = gui_app.texture("icons_mici/onroad/driver_monitoring/eye.png", *EYE_SIZE)
     offered = ui_state.tsr_mode == TsrMode.assist and ui_state.speed_limit_mode == SpeedLimitMode.assist
     color = (70, 220, 110) if offered else (255, 255, 255)
     x, y = rect.x + MARGIN + RADIUS, rect.y + MARGIN + RADIUS
-    for size, y_eye, shown, alpha_filter in ((EYE_SIZE, y, free, self._eye_filter), (SOURCE_EYE_SIZE, y + EYE_BELOW, below, self._small_eye_filter)):
-      alpha = alpha_filter.update(shown and running)
-      if alpha < 1e-2:
-        continue
-      if size not in self._eyes:
-        self._eyes[size] = gui_app.texture("icons_mici/onroad/driver_monitoring/eye.png", *size)
-      eye = self._eyes[size]
-      rl.draw_texture_ex(eye, rl.Vector2(x - eye.width / 2, y_eye - eye.height / 2), 0., 1., rl.Color(*color, int(255 * EYE_OPACITY * alpha)))
+    rl.draw_texture_ex(self._eye, rl.Vector2(x - self._eye.width / 2, y - self._eye.height / 2), 0., 1., rl.Color(*color, int(255 * EYE_OPACITY * alpha)))
 
   def _draw_condition(self, sign_center: rl.Vector2, name: str, alpha: float) -> None:
     if not name:
