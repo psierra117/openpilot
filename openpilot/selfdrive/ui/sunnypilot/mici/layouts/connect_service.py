@@ -1,8 +1,11 @@
 """Which service gets the drives, and pairing with the local connect server, on the network page"""
 from collections.abc import Callable
 
-from openpilot.selfdrive.ui.mici.widgets.button import BigButton, BigToggle
+import raylib_nb as rl
+
+from openpilot.selfdrive.ui.mici.widgets.button import BigButton, BigToggle, GreyBigButton
 from openpilot.selfdrive.ui.mici.widgets.dialog import BigConfirmationDialog, BigInputDialog
+from openpilot.selfdrive.ui.mici.widgets.qr import QR
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.sunnypilot.local_connect import (CANDIDATE_PARAM, PAIR_PARAM, PAIRED, PAIRING_PARAM, PAIRING_STATUS_PARAM, PARAM, SYNC_STATUS_PARAM, Service,
                                                 get_service)
@@ -10,6 +13,7 @@ from openpilot.sunnypilot.local_connect.client import parse_address
 from openpilot.system.ui.lib.application import gui_app
 from openpilot.system.ui.widgets.scroller import NavScroller
 
+SERVER_URL = "https://github.com/psierra117/local-connect"
 LABELS = {Service.comma: "comma connect", Service.local: "local connect", Service.off: "off"}
 
 
@@ -82,6 +86,31 @@ class PairPage(NavScroller):
   def _start(self, param: str, value, chosen: Callable[[], None]):
     ui_state.params.put(param, value, block=True)
     self.dismiss(chosen)
+
+
+class FinishSetupPage(NavScroller):
+  """How to get a server, and pairing with it. Opened by the reminder that none is paired"""
+  def __init__(self):
+    super().__init__()
+    self._qr = QR(SERVER_URL)
+    pair = BigButton("pair with server", "")
+    pair.set_click_callback(lambda: gui_app.push_widget(PairPage(lambda: None)))
+    self._scroller.add_widgets([
+      self._qr,
+      GreyBigButton("finish setup", "scan to set up your local connect server", gui_app.texture("icons_mici/settings/device/green_settings.png", 64, 64)),
+      pair,
+    ])
+
+  def _update_layout_rects(self):
+    super()._update_layout_rects()
+    self._qr.set_rect(rl.Rectangle(self._qr.rect.x, self._qr.rect.y, self._rect.height, self._rect.height))
+
+
+def finish_setup(show_comma_pairing: Callable[[], None]) -> None:
+  if get_service(ui_state.params) == Service.local:
+    gui_app.push_widget(FinishSetupPage())
+  else:
+    show_comma_pairing()
 
 
 class LocalConnectButton(BigButton):

@@ -97,3 +97,16 @@ def test_app_rows_only_with_local_connect(params):
     settings.refresh()
     for key in ("ConnectSyncStatus", "ConnectPairingStatus", "ConnectPairNewServer"):
       assert settings.visible(items[key]) == (service == Service.local)
+
+
+def test_reminder_opens_the_chosen_service(params, pushed, monkeypatch):  # noqa: F811
+  monkeypatch.setattr(connect_service.QR, "_generate_qr_code", lambda self: None)
+  comma = []
+  for service in Service:
+    params.put("ConnectService", int(service), block=True)
+    connect_service.finish_setup(lambda: comma.append(1))
+  assert len(comma) == 2 and [type(w) for w in pushed] == [connect_service.FinishSetupPage]
+  page = pushed[0]
+  assert page._qr._url == connect_service.SERVER_URL
+  tap(page._scroller.items[-1])
+  assert isinstance(pushed[-1], connect_service.PairPage)
