@@ -168,3 +168,4 @@ class CarStateSP:
   speedLimit: float = auto_field()
   rollOffset: float = auto_field()
   coastingAllowed: bool = auto_field()
+  rollsFreely: bool = auto_field()

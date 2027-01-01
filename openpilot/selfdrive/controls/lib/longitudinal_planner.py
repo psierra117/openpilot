@@ -20,7 +20,6 @@ from openpilot.common.swaglog import cloudlog
 from openpilot.sunnypilot.selfdrive.car.gear_personality import distance_index
 from openpilot.sunnypilot.selfdrive.controls.lib.longitudinal_planner import LongitudinalPlannerSP
 from openpilot.sunnypilot.selfdrive.controls.lib.eco_roll import EcoRoll
-from openpilot.sunnypilot.selfdrive.controls.lib.hypermiling import Hypermiling
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_lock_ext import PlannerHoldSP
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_up import SpeedUp
 
@@ -51,7 +50,6 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
     self.speed_lock = PlannerHoldSP(dt)
     self.speed_up = SpeedUp(dt, Params())
     self.eco_roll = EcoRoll(CP, CP_SP, dt)
-    self.hypermiling = Hypermiling(CP, CP_SP, dt)
 
     self.v_desired_filter = FirstOrderFilter(init_v, 2.0, self.dt)
     self.a_cruise = init_a

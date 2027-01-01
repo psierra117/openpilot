@@ -44,7 +44,7 @@ def test_it_covers_nothing():
   three_signs = 72 + speed_limit_ahead.MARGIN + 6 * speed_limit_ahead.RADIUS + 2 * speed_limit_ahead.NEXT_GAP
   assert x - half_width > three_signs and x + half_width <= 536 - 42 and 0 <= y - half_height and y + half_height <= 100  # ball, blind spot
   x, y = module.position(rl.Rectangle(0, 0, 275, 240))  # beside the navigation
-  assert x == 52 and y - half_height >= speed_limit_ahead.MARGIN + speed_limit_ahead.RADIUS + 70 + 12  # Traffic Sign Recognition's small eye
+  assert x == 52 and y - half_height >= speed_limit_ahead.MARGIN + speed_limit_ahead.RADIUS + 70 + 12
 
 
 def test_an_error_turns_it_off(monkeypatch, drawn):

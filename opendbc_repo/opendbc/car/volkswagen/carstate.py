@@ -81,6 +81,7 @@ class CarState(CarStateBase):
       self.rolls_freely = bool(pt_cp.ts_nanos["Getriebe_11"]["GE_Status_Kraftschluss"] and pt_cp.vl["Getriebe_11"]["GE_Status_Kraftschluss"] == 0 and
                                pt_cp.vl["TSK_06"]["TSK_Radbremsmom"] == 0)  # clutch open, and cruise doesn't brake
       ret_sp.rollOffset = self.roll_offset
+      ret_sp.rollsFreely = self.rolls_freely
       self.coasting_allowed = ret_sp.coastingAllowed = bool(pt_cp.vl["Motor_14"]["MO_Freigabe_Segeln"])
       ret.gearShifter = self.parse_mqb_gear(pt_cp.vl["Gateway_73"]["GE_Fahrstufe"], alt_cp.vl["Getriebe_06"]["GE_Ist_Fahrstufe"])
 

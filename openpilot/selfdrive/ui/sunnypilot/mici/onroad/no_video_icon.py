@@ -9,7 +9,7 @@ from openpilot.sunnypilot.secure_areas import in_area
 from openpilot.system.ui.lib.application import gui_app
 
 FROM_RIGHT, TOP_Y = 78, 52  # its center: level with the speed limit signs, next to the confidence ball, above the blind spot icon
-LEFT_X, LEFT_Y = 52, 160  # beside the navigation there's no room for that: below the speed limit sign and the small eye under it
+LEFT_X, LEFT_Y = 52, 160  # beside the navigation there's no room for that: below the speed limit sign
 MIN_WIDTH = 400
 SIZE = (60, 48)  # with its shadow
 RED = (255, 60, 60)

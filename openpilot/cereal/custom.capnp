@@ -208,6 +208,7 @@ struct LongitudinalPlanSP @0xf35cc4560bbf6ec2 {
   events @6 :List(OnroadEventSP.Event);
   e2eAlerts @7 :E2eAlerts;
   junction @8 :Junction;
+  hypermiling @9 :Bool;  # "Hypermiling in E" is active
 
   deprecated :group {
     dec @0 :DynamicExperimentalControlDEPRECATED;
@@ -486,6 +487,7 @@ struct CarStateSP @0xb86e6369214c01c8 {
   speedLimit @0 :Float32;
   rollOffset @1 :Float32;  # m/s^2, learned for "Coast in E", see eco_coasting.py
   coastingAllowed @2 :Bool;  # by the engine, for example not while the particle filter is regenerated
+  rollsFreely @3 :Bool;  # the clutch is open and cruise doesn't brake, also when the car stands
 }
 
 struct LiveMapDataSP @0xf416ec09499d9d19 {

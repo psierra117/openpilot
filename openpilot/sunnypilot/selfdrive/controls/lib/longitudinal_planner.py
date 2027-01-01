@@ -15,6 +15,7 @@ from openpilot.sunnypilot.selfdrive.car.mqb import gateway_missing
 from openpilot.sunnypilot.selfdrive.controls.lib.curve_brake import CurveBrake
 from openpilot.sunnypilot.selfdrive.controls.lib.e2e_alerts_helper import E2EAlertsHelper
 from openpilot.sunnypilot.selfdrive.controls.lib.firm_brake import FirmBrake
+from openpilot.sunnypilot.selfdrive.controls.lib.hypermiling import Hypermiling
 from openpilot.sunnypilot.selfdrive.controls.lib.smart_cruise_control.smart_cruise_control import SmartCruiseControl
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.early_limit import EarlyLimit
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.limit_pace import LimitPace
@@ -55,6 +56,7 @@ class LongitudinalPlannerSP:
     self.firm_brake = FirmBrake()
     self.curve_brake = CurveBrake()
     self.junctions = JunctionPlanner()
+    self.hypermiling = Hypermiling(CP, CP_SP)
     self.driver_goes_on = False  # + or RESUME, but not to take a speed limit
     self.generation = int(model_bundle.generation) if (model_bundle := get_active_bundle()) else None
     self.source = LongitudinalPlanSource.cruise
@@ -228,6 +230,7 @@ class LongitudinalPlannerSP:
     assist.pace = self.limit_pace.pace
 
     self.junctions.publish(longitudinalPlanSP.junction)
+    longitudinalPlanSP.hypermiling = self.hypermiling.active
 
     # E2E Alerts
     e2eAlerts = longitudinalPlanSP.e2eAlerts
