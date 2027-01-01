@@ -49,7 +49,7 @@ def test_an_error_turns_only_the_sign_off(mocker):
   sign.update()  # with the real ui_state messages
   assert not sign._broken
   mocker.patch.object(sign, "_render", side_effect=AttributeError)
-  sign.render(None, False, None)
+  sign.render(sign_module.rl.Rectangle(60, 0, 476, 240), False, None)
   assert sign._broken
   sign.update()
 
@@ -74,7 +74,7 @@ def test_what_it_shows(mocker, toggle, asking, limit, expected):
   for _ in range(30):
     sign.render(sign_module.rl.Rectangle(60, 0, 476, 240), asking, draw_text)
   assert not sign._broken
-  assert sign_module.rl.draw_circle_v.called == (expected is not None)
+  assert sign_module.rl.draw_circle_v.called == (expected is not None)  # ty: ignore[missing-attribute]
   if expected is not None:
     assert (sign._limit_text, sign._distance_text) == expected and draw_text.called == bool(expected[1])
 
@@ -133,7 +133,7 @@ def test_the_next_limit_can_be_taken_early(mocker, early, pace, color, res):
   glows = {call.args[0].x: call.args[3] for call in glow.call_args_list}
   assert glows.pop(min(glows)) == sign_module.GREEN_GLOW  # the current one keeps its color
   assert list(glows.values()) == ([getattr(sign_module, color)] if color else [])
-  assert any(c.args[1] == "RES" for c in sign_module.rl.draw_text_ex.call_args_list) == bool(res)
+  assert any(c.args[1] == "RES" for c in sign_module.rl.draw_text_ex.call_args_list) == bool(res)  # ty: ignore[missing-attribute]
 
 
 @pytest.mark.parametrize("pace,color", [("reached", "GREEN_GLOW"), ("slowing", "YELLOW_GLOW"), ("tooFast", "RED_GLOW"), ("speedingUp", "BLUE_GLOW"),

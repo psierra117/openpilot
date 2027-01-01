@@ -161,7 +161,7 @@ class TestBrake:
 def test_asks_before_the_braking_has_to_start():
   d, asked = Drive(100, 100, 50), Drive(100, 100, 50)
   update = asked.ahead.update
-  asked.ahead.update = lambda *args: update(*args, True)
+  asked.ahead.update = lambda *args: update(*args, True)  # ty: ignore[invalid-assignment]
   assert 2.4 < (asked.until(50) - d.until(50)) / d.v < 2.6
 
 

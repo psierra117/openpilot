@@ -6,6 +6,8 @@ import pytest
 from opendbc.can import CANPacker, CANParser
 from opendbc.car import structs
 from opendbc.car.structs import car
+from opendbc.car.volkswagen.carcontroller import CarController
+from opendbc.car.volkswagen.carstate import CarState
 from opendbc.car.volkswagen.interface import CarInterface
 from opendbc.car.volkswagen.mqbcan import create_acc_accel_control
 from opendbc.car.volkswagen.values import CAR, VolkswagenFlags
@@ -139,6 +141,7 @@ def test_the_car_controller():
   CP_SP = CarInterface.get_non_essential_params_sp(CP, CAR.SKODA_OCTAVIA_MK3)
   ci = CarInterface(CP, CP_SP)
   CP_SP.flags |= int(VolkswagenFlagsSP.ECO_COASTING)  # set after the car interface was made
+  assert isinstance(ci.CS, CarState) and isinstance(ci.CC, CarController)
   ci.CS.out = car.CarState(vEgo=20., gearShifter=car.CarState.GearShifter.eco).as_reader()
   ci.CS.coasting_allowed = True
   ci.CS.gra_stock_values = {"COUNTER": 0}

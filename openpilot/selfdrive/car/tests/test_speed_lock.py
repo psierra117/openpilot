@@ -122,7 +122,8 @@ def test_holding_again_sets_a_new_speed(tmp_path):
 def test_the_planner_only_believes_a_fresh_hold(tmp_path):
   h, clock = _held(tmp_path)
   r = gh.HoldReader(tmp_path / 'hold.json', clock)
-  assert abs(r.speed() - 65 * gh.MPH_TO_KPH / 3.6) < 1e-6
+  speed = r.speed()
+  assert speed is not None and abs(speed - 65 * gh.MPH_TO_KPH / 3.6) < 1e-6
   _run(h, clock, 3.0, 65)  # card keeps writing while it's on
   r.next_look = 0
   assert r.speed() is not None
@@ -206,10 +207,10 @@ def test_a_drive_the_model_would_take_at_60_stays_at_65():
   assert slowed[-1] < 45 * MPH  # the model's real slowdown wins
 
 
-class _Hold:
+class _Hold(gh.HoldReader):
   """A stand-in HoldReader."""
   def __init__(self, mph=65, since=1.0):
-    self.h = (mph * MPH, since)
+    self.h: tuple[float, float] | None = (mph * MPH, since)
     self.why = ''
 
   def hold(self):
@@ -261,9 +262,7 @@ def test_the_held_speed_is_never_passed_and_close_only_behind_a_close_car():
 
 
 def test_the_planner_hold_needs_the_cards_hold():
-  class _NoHold:
-    why = ''
-
+  class _NoHold(gh.HoldReader):
     def hold(self):
       return None
   assert gh.PlannerHold(_NoHold(), log=lambda e: None, ended_path=None).update(65 * MPH, False, False, 0.0) is None
@@ -386,7 +385,7 @@ def test_the_screen_hears_of_start_and_end(tmp_path):
   ended = tmp_path / 'ended.json'
   w = gh.HoldWatch(r, ended)
   kph, ev = w.update()
-  assert ev == [('start', 65 * MPH * 3.6)] and abs(kph - 65 * gh.MPH_TO_KPH) < 0.01
+  assert ev == [('start', 65 * MPH * 3.6)] and kph is not None and abs(kph - 65 * gh.MPH_TO_KPH) < 0.01
   assert w.update()[1] == []
   r.h, r.why = None, 'brake'  # card ended it
   assert w.update() == (None, [('end', 'brake')])

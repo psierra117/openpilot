@@ -68,6 +68,7 @@ import json
 import os
 import time
 from pathlib import Path
+from typing import Any
 
 PARAM = "GasHoldSetSpeed"
 TIME_PARAM = "GasHoldTime"  # how long the gas has to stay down: an index into HOLD_TIMES
@@ -269,7 +270,7 @@ class SpeedLock:
           self.gas_since, self.gas_v0 = now, v_ego
       else:
         if gas is False and self.gas_since is not None and now - self.gas_since >= self.hold_s and mph >= MIN_MPH:
-          new_kph = self._let_go(now, v_ego, v_cruise_kph, is_metric)
+          new_kph = self._let_go(now, self.gas_since, v_ego, v_cruise_kph, is_metric)
         self.gas_since = None
       if self.active and new_kph is None and abs(v_cruise_kph - self.hold_kph) > 0.6:  # set by something else since
         self._end(now, 'set speed changed')
@@ -277,10 +278,10 @@ class SpeedLock:
       self._write(now)
     return new_kph
 
-  def _let_go(self, now: float, v_ego: float, v_cruise_kph: float, is_metric: bool) -> float | None:
+  def _let_go(self, now: float, gas_since: float, v_ego: float, v_cruise_kph: float, is_metric: bool) -> float | None:
     """The gas held long enough and let go: a new set speed (km/h) if it's raised, else None. Starts the hold."""
     mph = v_ego * MS_TO_MPH
-    event = {'ev': 'let go', 'mph': round(mph, 1), 'held_s': round(now - self.gas_since, 1),
+    event = {'ev': 'let go', 'mph': round(mph, 1), 'held_s': round(now - gas_since, 1),
              'set_before': round(v_cruise_kph / (3.6 if is_metric else MPH_TO_KPH), 1)}
     if (self.gas_v0 - v_ego) * MS_TO_MPH > COAST_MPH:  # the car slowed with the gas "down": a foot resting on it
       self.log({**event, 'result': 'not held: coasted down (foot resting on the pedal?)'})
@@ -432,7 +433,7 @@ class PlannerHold:
     self.ended: float | None = None  # the hold (its start) a real slowdown ended
     self.below = False  # under the slowdown line, kept through it (a car ahead made it)
     self.current: float | None = None  # the hold (its start) the numbers are for
-    self.stats: dict = {}
+    self.stats: dict[str, Any] = {}
 
   def reset(self) -> None:
     self.close = self.below = False
@@ -532,8 +533,9 @@ class PlannerHold:
       self.pickup = False  # up to the locked speed (or the driver took it): the usual gentle hold from here
     if since != self.current:
       self._finish('held again')
-      self.current, self.stats = since, {'held_mph': round(v_hold * MS_TO_MPH), 's': 0.0, 'lifted_s': 0.0,
-                                         'firm_s': 0.0, 'plan_s': 0.0, 'close_s': 0.0, 'firm_model_a': {}}
+      stats: dict[str, Any] = {'held_mph': round(v_hold * MS_TO_MPH), 's': 0.0, 'lifted_s': 0.0,
+                               'firm_s': 0.0, 'plan_s': 0.0, 'close_s': 0.0, 'firm_model_a': {}}
+      self.current, self.stats = since, stats
     self.stats['s'] += self.dt
     self.stats['close_s'] += self.dt if self.close else 0.0
     mph = v_ego * MS_TO_MPH
@@ -726,8 +728,10 @@ class HoldWatch:
 
   def _planner_ended(self) -> tuple[float | None, str]:
     """The hold the planner ended (its start) and why, or (None, '')."""
+    if self.ended_path is None:
+      return None, ''
     try:
-      d = json.loads(self.ended_path.read_text()) if self.ended_path is not None else None
+      d = json.loads(self.ended_path.read_text())
       return (None if d.get('since') is None else float(d['since'])), str(d.get('why', 'slowdown'))
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
       return None, ''

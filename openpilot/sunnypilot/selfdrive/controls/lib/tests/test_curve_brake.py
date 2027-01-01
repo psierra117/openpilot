@@ -25,7 +25,8 @@ def approach(monkeypatch, kph, curve_kph, firm=True, set_kph=None):
   scc.enabled, scc.update_params = True, lambda: None
   x, v, a, cmd, hardest, began, cruise = 0., kph / 3.6, 0., 0., 0., None, (set_kph or kph) / 3.6
   while x < 600:
-    scc.update({scc.gps_location_service: NS(latitude=x * PER_M, longitude=0.)}, True, False, v, cmd, cruise)
+    sm = {scc.gps_location_service: NS(latitude=x * PER_M, longitude=0.)}
+    scc.update(sm, True, False, v, cmd, cruise)  # ty: ignore[invalid-argument-type]
     a_min = brake.update(vision(), scc, v) if firm else 0.
     previous = cmd
     cmd = get_cruise_accel(min(cruise, scc.output_v_target), v, cmd, previous, DT_MDL, min(A_CRUISE_MIN, a_min))

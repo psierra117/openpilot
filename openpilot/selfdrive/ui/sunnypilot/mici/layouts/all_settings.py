@@ -46,7 +46,7 @@ def item_help(item: dict) -> str:
   return "\n".join(t for t in (item.get("description"), item.get("details")) if t)
 
 
-class SettingTile:
+class SettingTile(BigButton):
   """What all tiles of a setting share. The rules are only evaluated again when the settings changed"""
   def _init_setting(self, settings: LocalSettings, item: dict):
     self._settings = settings

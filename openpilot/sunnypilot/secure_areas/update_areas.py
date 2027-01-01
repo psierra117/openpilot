@@ -50,7 +50,7 @@ def region_box(country: str, state: str) -> Box:
   by_state = country == "US" and state and state.lower() != "all"
   with urllib.request.urlopen(BOXES_URL + ("us_states_bounding_boxes.json" if by_state else "nation_bounding_boxes.json"), timeout=20) as response:
     box = json.load(response)[state if by_state else country]["bounding_box"]
-  return with_margin(tuple(float(box[k]) for k in ("min_lat", "min_lon", "max_lat", "max_lon")))
+  return with_margin((float(box["min_lat"]), float(box["min_lon"]), float(box["max_lat"]), float(box["max_lon"])))
 
 
 def contains(outer, inner) -> bool:
