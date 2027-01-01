@@ -10,7 +10,6 @@ from opendbc.sunnypilot.car.volkswagen.brake_prompt import BrakePrompt
 from opendbc.sunnypilot.car.volkswagen.eco_coasting import EcoCoasting
 from opendbc.sunnypilot.car.volkswagen.distance_display import DistanceDisplay
 from opendbc.sunnypilot.car.volkswagen.icbm import IntelligentCruiseButtonManagementInterface
-from opendbc.sunnypilot.car.volkswagen.lead_display_test import LeadDisplayTest
 
 VisualAlert = structs.CarControl.HUDControl.VisualAlert
 LongCtrlState = structs.CarControl.Actuators.LongControlState
@@ -67,7 +66,6 @@ class CarController(CarControllerBase, IntelligentCruiseButtonManagementInterfac
     self.hca_mitigation = HCAMitigation(self.CCP)
     self.distance_display = DistanceDisplay(DT_CTRL)
     self.brake_prompt = BrakePrompt(CP_SP)
-    self.lead_display_test = LeadDisplayTest(CP_SP)
     self.eco_coasting = EcoCoasting(CP_SP, self.CCP.ACC_CONTROL_STEP * DT_CTRL)
 
   def update(self, CC, CC_SP, CS, now_nanos):
@@ -207,7 +205,6 @@ class CarController(CarControllerBase, IntelligentCruiseButtonManagementInterfac
         set_speed = hud_control.setSpeed * CV.MS_TO_KPH
         # the flag is only set for MQB
         press_brake = self.brake_prompt.update(CS, CC, CC_SP)
-        lead_distance, set_speed, acc_hud_status = self.lead_display_test.update(CS, CC, now_nanos * 1e-9, lead_distance, set_speed, acc_hud_status)
         kwargs = {"show_distance": show_distance, "press_brake": press_brake} if self.CCS is mqbcan else {}
         can_sends.append(self.CCS.create_acc_hud_control(self.packer_pt, self.CAN.pt, acc_hud_status, set_speed,
                                                          lead_distance, hud_control.leadDistanceBars, **kwargs))

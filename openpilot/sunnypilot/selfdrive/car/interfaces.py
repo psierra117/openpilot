@@ -77,11 +77,6 @@ def _initialize_brake_prompt(CP: structs.CarParams, CP_SP: structs.CarParamsSP, 
     CP_SP.flags |= VolkswagenFlagsSP.BRAKE_PROMPT.value
 
 
-def _initialize_lead_display_test(CP: structs.CarParams, CP_SP: structs.CarParamsSP, params: Params | None = None) -> None:
-  if (params or Params()).get_bool("MqbLeadDisplayTest") and is_mqb(CP.brand, CP.flags) and CP.openpilotLongitudinalControl:
-    CP_SP.flags |= VolkswagenFlagsSP.LEAD_DISPLAY_TEST.value
-
-
 def _cleanup_unsupported_params(CP: structs.CarParams, CP_SP: structs.CarParamsSP, params: Params | None = None) -> None:
   if params is None:
     params = Params()
@@ -117,7 +112,6 @@ def setup_interfaces(CI: CarInterfaceBase, params: Params | None = None) -> None
   _initialize_torque_lateral_control(CI, CI.CP, enforce_torque, nnlc_enabled)
   _initialize_eco_coasting(CI.CP, CI.CP_SP, params)
   _initialize_brake_prompt(CI.CP, CI.CP_SP, params)
-  _initialize_lead_display_test(CI.CP, CI.CP_SP, params)
   _cleanup_unsupported_params(CI.CP, CI.CP_SP)
 
   try:
