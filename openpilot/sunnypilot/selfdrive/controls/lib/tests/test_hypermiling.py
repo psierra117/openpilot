@@ -8,7 +8,7 @@ from opendbc.sunnypilot.car.volkswagen.eco_coasting import roll_accel
 from openpilot.common.realtime import DT_MDL
 from openpilot.selfdrive.controls.lib.longitudinal_planner import get_cruise_accel
 from openpilot.sunnypilot.selfdrive.controls.lib.eco_roll import EcoRoll
-from openpilot.sunnypilot.selfdrive.controls.lib.hypermiling import PULSE_ACCEL, SAG_DECEL, Hypermiling
+from openpilot.sunnypilot.selfdrive.controls.lib.hypermiling import SAG_DECEL, Hypermiling, pulse_accel
 
 Gear = car.CarState.GearShifter
 VW, ON = NS(brand="volkswagen"), NS(flags=5)
@@ -147,7 +147,14 @@ def test_firmer_braking_goes_first():
   eco.start(sm, True)
   for a in (-0.5, -1.5, -3.):
     assert eco.update(sm, 25., 20., a, 0., 50.) == a
-  assert eco.raise_accel == PULSE_ACCEL
+
+
+def test_how_fast_it_speeds_up():
+  assert [round(pulse_accel(kph / 3.6), 2) for kph in (0, 50, 65, 80, 100)] == [1., 1., 0.9, 0.8, 0.8]
+  eco = Hypermiling(VW, ON)
+  for gear, expected in ((Gear.eco, 1.), (Gear.drive, None)):
+    eco.start({"carState": NS(gearShifter=gear)}, True)
+    assert eco.raise_accel(10.) == expected
 
 
 @pytest.mark.parametrize("no", [{"gear": Gear.drive}, {"gear": Gear.manumatic}, {"CP": NS(brand="toyota")}, {"CP_SP": NS(flags=1)}, {"engaged": False}])

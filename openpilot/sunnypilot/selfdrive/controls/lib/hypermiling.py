@@ -7,13 +7,15 @@
 - Behind another car or a truck it keeps the following distance uphill as well, for the slipstream. That distance isn't changed,
   and trucks aren't told apart from cars.
 - It rolls towards a lower speed limit, up to EARLY_M before the normal braking. Only if that limit counts without a question.
-- It speeds up with PULSE_ACCEL: measured on an Octavia RS TDI, up to 80 km/h the engine is more efficient with a higher load,
-  above that it makes no difference.
+- It speeds up with pulse_accel(), also with the speed-up helper's own setting off: measured on an Octavia RS TDI, up to 80 km/h
+  the engine is more efficient with a higher load, above that it makes no difference. Not more, so that the gearbox stays in a high gear.
 
 It only ever lowers what cruise asks for. The one exception is above 100 km/h, where it lets the car roll instead of braking it.
 The driving model, a car ahead, curves and junctions count as before.
 """
 import math
+
+import numpy as np
 
 from opendbc.car.structs import car
 from opendbc.sunnypilot.car.volkswagen.eco_coasting import HYPERMILING_MAX, roll_accel
@@ -25,7 +27,7 @@ from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.speed_limit_ahead i
 GearShifter = car.CarState.GearShifter
 
 FLOOR, FLOOR_PART = 80 * CV.KPH_TO_MS, 0.95
-PULSE_ACCEL = 0.8  # m/s^2
+PULSE_V, PULSE_ACCEL = (50 * CV.KPH_TO_MS, 80 * CV.KPH_TO_MS), (1.0, 0.8)  # m/s, m/s^2
 JERK = 0.5  # m/s^3
 PITCH_S = 1.  # smoothing
 CLIMB = (0.012, 0.005)  # slope from which it's a hill, and until it's over
@@ -41,6 +43,10 @@ FOLLOW = (1.3, 1.7)  # of the following distance
 LEAD_KEEP_S = 3.
 
 
+def pulse_accel(v_ego: float) -> float:
+  return float(np.interp(v_ego, PULSE_V, PULSE_ACCEL))
+
+
 class Hypermiling:
   def __init__(self, CP, CP_SP, dt: float = DT_MDL):
     self.available = CP.brand == "volkswagen" and bool(CP_SP.flags & VolkswagenFlagsSP.HYPERMILING)
@@ -54,10 +60,9 @@ class Hypermiling:
     self._wait_s = 0.
     self._since_lead = LEAD_KEEP_S
 
-  @property
-  def raise_accel(self) -> float | None:
+  def raise_accel(self, v_ego: float) -> float | None:
     """For the speed-up helper"""
-    return PULSE_ACCEL if self.active else None
+    return pulse_accel(v_ego) if self.active else None
 
   def start(self, sm, engaged: bool) -> None:
     """Every planner cycle, before the others"""
@@ -125,7 +130,7 @@ class Hypermiling:
     elif self._wait_s > 0.:
       a = 0.
     else:
-      a = PULSE_ACCEL
+      a = pulse_accel(v_ego)
     return max(a, FLOOR_GAIN * (floor - v_ego))
 
   @staticmethod

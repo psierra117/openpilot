@@ -57,7 +57,7 @@ class SpeedUp:
   def __init__(self, dt: float = DT_MDL, params: Params | None = None):
     self.dt = dt
     self._params = params  # without them it's always on
-    self._enabled = True
+    self._setting = self._enabled = True
     self._frame = 0
     self.active = False
     self._engaged = False
@@ -83,14 +83,15 @@ class SpeedUp:
 
   def _read_params(self) -> None:
     if self._params is not None and self._frame % int(PARAMS_UPDATE_PERIOD / self.dt) == 0:
-      self._enabled = bool(self._params.get(PARAM, return_default=True))
-      if not self._enabled:
-        self._end("off")
+      self._setting = bool(self._params.get(PARAM, return_default=True))
     self._frame += 1
 
-  def update(self, sm, engaged: bool, pedal: bool, brake: bool, v_ego: float, set_speed: float) -> None:
-    """Every planner cycle. pedal: the driver controls the speed. set_speed in m/s"""
+  def update(self, sm, engaged: bool, pedal: bool, brake: bool, v_ego: float, set_speed: float, always: bool = False) -> None:
+    """Every planner cycle. pedal: the driver controls the speed. set_speed in m/s. always: also with the setting off"""
     self._read_params()
+    self._enabled = self._setting or always
+    if not self._enabled:
+      self._end("off")
     radar = sm['radarState']
     self._since_lead = 0. if radar.leadOne.present or radar.leadTwo.present else self._since_lead + self.dt
     raised = engaged and (set_speed > self._set_speed + 0.1 or not self._engaged)
