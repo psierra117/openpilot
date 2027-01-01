@@ -31,6 +31,7 @@ MAX_OVER, BACK = 1.03, 1.005  # of the set speed
 # A hill that made the car too fast would do it again and again. Cruise holds the speed there until rolling holds it as well
 HOLDS_ACCEL = -0.02  # m/s^2, rolling surely doesn't make the car faster below it
 HOLDS_S = 2.
+HYPERMILING_MAX = 100 / 3.6  # m/s, the highest speed for "Hypermiling in E" (hypermiling.py)
 FAR_BELOW = 0.97  # of the set speed, for example after it was raised: there's room to roll again
 
 
@@ -103,7 +104,10 @@ class EcoCoasting:
     """Every ACC message. controls_speed: openpilot does, and it's not stopping or pulling away"""
     if not self.CP_SP.flags & VolkswagenFlagsSP.ECO_COASTING:
       return False
-    roll = self._estimate.update(CC.orientationNED, controls_speed, CS.out.vEgo, CC.hudControl.setSpeed, self.learner.offset)
+    set_speed = CC.hudControl.setSpeed
+    if self.CP_SP.flags & VolkswagenFlagsSP.HYPERMILING:
+      set_speed = min(set_speed, HYPERMILING_MAX)  # as the planner does
+    roll = self._estimate.update(CC.orientationNED, controls_speed, CS.out.vEgo, set_speed, self.learner.offset)
     self.learner.update(CS, roll)
     CS.roll_offset = self.learner.offset  # for the planner
     low, high = SURPLUS_KEEP if self.active else SURPLUS

@@ -32,10 +32,10 @@ def worth_speed(v_ego: float, slow: Slow, accel: float, hold_s: float) -> float:
   return max(v, slow.speed)
 
 
-def worth_accel(v_ego: float, set_speed: float, slows: Iterable[Slow], personality: int) -> float | None:
-  """The most the helper may speed up, m/s^2, None without a limit"""
+def worth_accel(v_ego: float, set_speed: float, slows: Iterable[Slow], personality: int, accel: float | None = None) -> float | None:
+  """The most the helper may speed up, m/s^2, None without a limit. accel: instead of the personality's"""
   ahead = [s for s in slows if s.distance > 0. and s.speed < set_speed]
   if not ahead:
     return None
-  v = min(worth_speed(v_ego, s, RAISE_ACCEL[personality], HOLD_S[personality]) for s in ahead)
+  v = min(worth_speed(v_ego, s, accel or RAISE_ACCEL[personality], HOLD_S[personality]) for s in ahead)
   return max(0., v - v_ego) / APPROACH_S if v < set_speed else None
