@@ -194,6 +194,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"LocalConnectPairing", {PERSISTENT | DONT_LOG, JSON}},
     {"PauseVideoSecureAreas", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"SecureAreasStatus", {PERSISTENT, STRING, "No areas yet"}},
+    {"DistanceWarning", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"StandstillBrakeAlert", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"MaxTimeOffroad", {PERSISTENT | BACKUP, INT, "1800"}},
     {"ModelRunnerTypeCache", {CLEAR_ON_ONROAD_TRANSITION, INT}},

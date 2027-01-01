@@ -7,6 +7,7 @@ See the LICENSE.md file in the root directory for more details.
 import raylib_nb as rl
 
 from openpilot.selfdrive.ui.mici.onroad.hud_renderer import HudRenderer, _draw_text
+from openpilot.selfdrive.ui.sunnypilot.mici.onroad.distance_warning import DistanceWarning
 from openpilot.selfdrive.ui.sunnypilot.mici.onroad.junction_icon import JunctionIcon
 from openpilot.selfdrive.ui.sunnypilot.mici.onroad.leaf_icon import LeafIcon
 from openpilot.selfdrive.ui.sunnypilot.mici.onroad.no_video_icon import NoVideoIcon
@@ -23,6 +24,7 @@ class HudRendererSP(HudRenderer):
     self.no_video_icon = NoVideoIcon()
     self.junction_icon = JunctionIcon()
     self.leaf_icon = LeafIcon()
+    self.distance_warning = DistanceWarning()
     self._sp_engaged: bool = False
 
   def _update_state(self) -> None:
@@ -42,4 +44,5 @@ class HudRendererSP(HudRenderer):
     self.no_video_icon.render(rect, top_hidden)
     self.junction_icon.render(rect, top_hidden)
     self.leaf_icon.render(rect, top_hidden)
+    self.distance_warning.render(rect, not self._can_draw_signs, _draw_text)
     self.blind_spot_indicators.render(rect)
