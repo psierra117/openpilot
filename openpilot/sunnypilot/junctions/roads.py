@@ -232,7 +232,7 @@ class Roads:
       points = self.ways[way].points
       gone += meters(points[index], points[index + 1])
       direction = heading(points[index], points[index + 1])
-      if arriving is None:
+      if arriving is None or first is None:
         first = direction
       elif abs(turn(arriving, direction)) > RING_CORNER:
         return False

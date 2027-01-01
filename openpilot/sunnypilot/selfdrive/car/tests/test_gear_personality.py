@@ -25,7 +25,7 @@ def read_gears(*steps):
   CP = CarInterface.get_non_essential_params(CAR.SKODA_OCTAVIA_MK3)
   CP.transmissionType = car.CarParams.TransmissionType.automatic
   cs = SimpleNamespace(CCP=CarControllerParams(CP), selector_gear=Gear.unknown, parse_gear_shifter=CarState.parse_gear_shifter)
-  return [CarState.parse_mqb_gear(cs, *step) for step in steps]
+  return [CarState.parse_mqb_gear(cs, *step) for step in steps]  # ty: ignore[invalid-argument-type]
 
 
 def test_paddles_are_not_the_manual_gate():

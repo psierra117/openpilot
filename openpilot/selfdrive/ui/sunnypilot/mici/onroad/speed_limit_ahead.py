@@ -296,7 +296,7 @@ class SpeedLimitAheadSign:
       self._condition, self._from_camera = condition(sign), from_camera
     if next_beside:
       self._next_limit = next_limit
-    if other_beside:
+    if other_beside and camera_sign is not None:
       self._other_sign = camera_sign
     self._draw_eye(rect, not hidden and not show and alpha < 0.05, not hidden and show)
     if alpha < 1e-2 or not self._limit_text:

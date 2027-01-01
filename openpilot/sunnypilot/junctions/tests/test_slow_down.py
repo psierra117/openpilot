@@ -160,8 +160,9 @@ def test_the_planner(tmp_path):
   a = p.update(sm, True, False, 0.)
   assert a == pytest.approx(-JERK * DT_MDL)
   for _ in range(40):
+    assert a is not None
     a = p.update(sm, True, False, a)
-  assert -MAX_DECEL <= a < -1.2
+  assert a is not None and -MAX_DECEL <= a < -1.2
   assert p.update(sm, False, False, 0.) is None  # cruise is off
   say([Junction(HERE, 60., ends=True)], time.monotonic(), path)
   assert p.update(planner_input(70 * KPH, gas=True), True, False, 0.) is None
@@ -179,7 +180,9 @@ def test_the_listener(tmp_path):
   listener = Listener(path)
   assert listener.take() is None
   say([Junction(HERE, 90., sign="stop")], time.monotonic() - 0.5, path)
-  junctions, age = listener.take()
+  news = listener.take()
+  assert news is not None
+  junctions, age = news
   assert junctions[0].sign == "stop" and age == pytest.approx(0.5, abs=0.1)
   assert listener.take() is None
   say([Junction(HERE, 90.)], time.monotonic() - 10., path)

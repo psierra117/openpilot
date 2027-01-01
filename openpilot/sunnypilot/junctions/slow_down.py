@@ -114,9 +114,10 @@ class SlowDown:
 
   def _look(self, found: list[Target], v_ego: float, decel: float, news: bool) -> None:
     if self.target is not None:
-      same = [t for t in found if abs(t.distance - self.target.distance) <= SAME_M]
+      expected = self.target.distance
+      same = [t for t in found if abs(t.distance - expected) <= SAME_M]
       if same:  # the map knows better than the driven distance
-        self.target = replace(min(same, key=lambda t: (t.speed, t.blinker, abs(t.distance - self.target.distance))))
+        self.target = replace(min(same, key=lambda t: (t.speed, t.blinker, abs(t.distance - expected))))
         self._lost = False
       elif news:
         self._lost = True

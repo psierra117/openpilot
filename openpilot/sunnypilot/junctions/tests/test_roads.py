@@ -20,7 +20,9 @@ def way(*points, name="", ref="", one_way=False):
 
 def look(ways, here=(0, 0), bearing=0., signs=None):
   roads = Roads(ways, {point_key(at(*p)): s for p, s in (signs or {}).items()})
-  return roads.ahead(roads.locate(at(*here), bearing))[0]
+  position = roads.locate(at(*here), bearing)
+  assert position is not None
+  return roads.ahead(position)[0]
 
 
 CROSS = way((200, -300), (200, 0), (200, 300), ref="R 2")
@@ -131,7 +133,7 @@ def test_from_a_map_file(tmp_path):
   path.write_bytes(tile.to_bytes_packed())
   lat, lon = at(185, 0)
   signs = SignMap.from_elements([{"id": 1, "lat": round(lat, 7), "lon": round(lon, 7), "tags": {"highway": "stop", "direction": "forward"}}], (10, 20, 11, 21))
-  junction, = RoadMap(tmp_path, signs).ahead(LAT, LON, 0.)
+  junction, = RoadMap(tmp_path, signs).ahead(LAT, LON, 0.) or []
   assert junction.ends and junction.sign == "stop"
   assert RoadMap(tmp_path / "nothing").ahead(LAT, LON, 0.) is None
 

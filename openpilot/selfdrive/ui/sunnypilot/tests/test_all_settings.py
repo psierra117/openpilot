@@ -73,7 +73,7 @@ def test_toggle_option_and_dial(pushed):
 
   value = tile(settings, "MaxTimeOffroad")
   page = all_settings.OptionPage(value)
-  page.dismiss = lambda callback: callback()
+  page.dismiss = lambda callback: callback()  # ty: ignore[invalid-assignment, not-callable]
   assert [t.text for t in tiles(page) if t._checked] == ["30h (Default)"]
   tiles(page)[5]._on_select(True)
   assert Params().get("MaxTimeOffroad") == 60 and value._sync().value == "1h"
@@ -90,7 +90,8 @@ def test_secure_areas_status_is_shown_without_a_tap(pushed):
               if i["key"] == "SecureAreasStatus")
   Params().put_bool("PauseVideoSecureAreas", False, block=True)
   settings.refresh()
-  assert not all_settings.make_tile(settings, item)._sync()._shown
+  info = all_settings.make_tile(settings, item)
+  assert isinstance(info, all_settings.InfoTile) and not info._sync()._shown
   Params().put_bool("PauseVideoSecureAreas", True, block=True)
   Params().put("SecureAreasStatus", "Dec 30, 2026: 7294 in DE, AT, CH", block=True)
   settings.refresh()

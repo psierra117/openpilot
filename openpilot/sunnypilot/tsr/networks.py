@@ -37,7 +37,8 @@ def setup_tinygrad() -> None:
     os.environ.update(DEV="QCOM", IMAGE="1", FLOAT16="1", OPENPILOT_HACKS="1")
     import tinygrad.runtime.ops_qcom as qcom
     flag = qcom.flag
-    qcom.flag = lambda name, value: flag(name, GPU_PRIORITY if name == "KGSL_CONTEXT_PRIORITY" else value)
+    # replaced on purpose, to give this process its own GPU priority
+    qcom.flag = lambda name, value: flag(name, GPU_PRIORITY if name == "KGSL_CONTEXT_PRIORITY" else value)  # ty: ignore[invalid-assignment]
   else:
     os.environ.setdefault("DEV", "CPU")
 

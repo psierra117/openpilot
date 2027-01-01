@@ -121,7 +121,7 @@ class Drive:
     self.sm["carState"].vCruiseCluster = self.set_speed
     self.sla.update_buttons(self.toggle)
     # as in LongitudinalPlannerSP.update_targets
-    self.resolver.update(v_ego, self.sm, self.camera, self.sla)
+    self.resolver.update(v_ego, self.sm, self.camera, self.sla)  # ty: ignore[invalid-argument-type]
     if self.camera:
       self.camera.hand_over(self.sm, self.resolver, self.sla)
     has_limit = self.resolver.speed_limit_valid or self.resolver.speed_limit_last_valid
@@ -133,7 +133,7 @@ class Drive:
     plan.speedLimit.resolver = {"speedLimitValid": self.resolver.speed_limit_valid, "speedLimitLastValid": self.resolver.speed_limit_last_valid,
                                 "speedLimitFinalLast": float(self.resolver.speed_limit_final_last)}
     plan.speedLimit.assist.state = self.sla.state
-    self.card.v_cruise_kph = self.card.v_cruise_cluster_kph = self.set_speed
+    self.card.v_cruise_kph = self.card.v_cruise_cluster_kph = self.set_speed  # ty: ignore[invalid-assignment]
     self.card.update_speed_limit_assist(True, plan)
     if self.enabled:
       self.card.update_speed_limit_assist_v_cruise_non_pcm()
@@ -473,7 +473,7 @@ def test_an_error_turns_only_the_camera_off(confirmed):
     d.run(3.)
   d.sm[SERVICE] = b"not json"
   d.sm.logMonoTime[SERVICE] = 10**6
-  d.resolver.update(100 / 3.6, d.sm, d.camera, d.sla)
+  d.resolver.update(100 / 3.6, d.sm, d.camera, d.sla)  # ty: ignore[invalid-argument-type]
   assert d.camera.broken and d.camera.limit == 0. and round(d.resolver.speed_limit * 3.6) == 100
   assert d.sla.state == State.active and d.camera.force_confirm == confirmed
 
@@ -522,7 +522,8 @@ def test_the_limit_in_use_during_an_offer():
   assert d.camera.limit_before_offer is None
   d.sign(80)
   d.run(2.)
-  assert d.asks and round(d.camera.limit_before_offer * 3.6) == 100 and round(d.resolver.speed_limit_last * 3.6) == 80
+  before = d.camera.limit_before_offer
+  assert d.asks and before is not None and round(before * 3.6) == 100 and round(d.resolver.speed_limit_last * 3.6) == 80
   d.run(6.)
   assert d.camera.limit_before_offer is None and round(d.resolver.speed_limit_last * 3.6) == 100
 
@@ -849,7 +850,7 @@ def test_an_unreliable_map_never_raises_the_speed_without_a_button(seed, camera)
   map_limit = rng.choice([70, 100, 120])
   d = Drive(map_limit, policy=rng.choice([Policy.combined, Policy.map_data_priority, Policy.car_state_priority, Policy.map_data_only]))
   if not camera:
-    d.camera = None
+    d.camera = None  # ty: ignore[invalid-assignment]
   unreliable, pressed, speeds, lowered = UnreliableMap(d, rng, map_limit), [], [], 0
   for _ in range(200):
     unreliable.second()
@@ -872,7 +873,7 @@ def test_without_assist_nothing_is_different(seed, mode):
   for signs in (True, False):
     d = Drive(100, mode=mode)
     if not signs:
-      d.camera = None
+      d.camera = None  # ty: ignore[invalid-assignment]
     rng, actions = random.Random(seed), random.Random(seed + 1000)
     for _ in range(100):
       if signs and rng.random() < 0.3:

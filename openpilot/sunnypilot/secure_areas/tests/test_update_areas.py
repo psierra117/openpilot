@@ -84,7 +84,8 @@ def test_again_when_something_changed(world):
 
 def test_keeps_a_larger_box_and_works_without_a_country(world):
   larger = (44., 5., 56., 18.)
-  update_areas.save(world.path, *world._build(larger)[:2], larger)
+  points, starts, _ = world._build(larger)
+  update_areas.save(world.path, points, starts, larger)
   os.utime(world.path, (NOW, NOW))
   assert not world.step()
   world.choose("DE")
@@ -159,7 +160,8 @@ def test_status_when_the_car_is_turned_on_during_a_download(world):
 
 
 def test_status_of_a_file_without_a_region(world):
-  update_areas.save(world.path, *world._build(DEFAULT_BOX)[:2], DEFAULT_BOX)
+  points, starts, _ = world._build(DEFAULT_BOX)
+  update_areas.save(world.path, points, starts, DEFAULT_BOX)
   world.step(online=False)
   assert world.status.endswith(": 20 in DE, AT, CH")
 

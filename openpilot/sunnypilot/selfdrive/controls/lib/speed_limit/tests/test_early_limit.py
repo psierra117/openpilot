@@ -100,7 +100,7 @@ class Drive:
     self.planner.sla.update_buttons(self.buttons.release_toggle)
     self.planner.events_sp.clear()
     a_prev = self.a_cmd
-    v_target, _ = self.planner.update_targets(sm, self.v, self.a_cmd, self.card.v_cruise_kph * CV.KPH_TO_MS)
+    v_target, _ = self.planner.update_targets(sm, self.v, self.a_cmd, self.card.v_cruise_kph * CV.KPH_TO_MS)  # ty: ignore[invalid-argument-type]
     self.a_cmd = get_cruise_accel(v_target, self.v, self.a_cmd, a_prev, DT_MDL, min(A_CRUISE_MIN, self.planner.speed_limit_a_min))
     self.a_out = self.a_cmd
     if self.a_model is not None:
@@ -114,7 +114,7 @@ class Drive:
     self.v = max(0., self.v + self.a * DT_MDL)
     self.to_sign -= self.v * DT_MDL
     plan = Plan()
-    self.planner.publish_longitudinal_plan_sp(sm, plan)
+    self.planner.publish_longitudinal_plan_sp(sm, plan)  # ty: ignore[invalid-argument-type]
     self.plan = plan.msg.longitudinalPlanSP
     self.card.update_speed_limit_assist(True, self.plan)
     self.sounds += TOO_FAST in self.planner.events_sp.names

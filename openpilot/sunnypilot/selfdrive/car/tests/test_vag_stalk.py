@@ -215,7 +215,8 @@ def test_distance_buttons_as_sent_by_the_car():
 
   def events(gap):
     values = dict.fromkeys([b.can_msg for b in buttons], 0) | {"GRA_Verstellung_Zeitluecke": gap}
-    return [(str(e.type), e.pressed) for e in CarState.create_button_events(cs, SimpleNamespace(vl={"GRA_ACC_01": values}), buttons)]
+    sent = CarState.create_button_events(cs, SimpleNamespace(vl={"GRA_ACC_01": values}), buttons)  # ty: ignore[invalid-argument-type]
+    return [(str(e.type), e.pressed) for e in sent]
 
   assert [events(v) for v in (2, 0, 1, 0)] == [[("altButton2", True)], [("altButton2", False)], [("gapAdjustCruise", True)], [("gapAdjustCruise", False)]]
   assert [events(v) for v in (3, 0)] == [[("gapAdjustCruise", True)], [("gapAdjustCruise", False)]]  # a single button, not measured
@@ -229,6 +230,7 @@ def test_only_for_vag_with_openpilot_longitudinal(brand, op_long, pcm):
 
 
 def test_only_on_mqb():
+  from opendbc.car import Bus
   from opendbc.car.volkswagen.interface import CarInterface
   from opendbc.car.volkswagen.values import CAR
   from openpilot.sunnypilot.selfdrive.selfdrived.standstill_brake_alert import standstill_brake_alert_enabled
@@ -241,7 +243,7 @@ def test_only_on_mqb():
     CP = CarInterface.get_non_essential_params(platform)
     CP.openpilotLongitudinalControl, CP.pcmCruise = True, False
     mqb[platform] = vag_stalk_enabled(CP, params)
-    assert standstill_brake_alert_enabled(CP, params) == (platform.config.dbc_dict["pt"] in ("vw_mqb", "vw_pq"))
+    assert standstill_brake_alert_enabled(CP, params) == (platform.config.dbc_dict[Bus.pt] in ("vw_mqb", "vw_pq"))
     assert mqb[platform] == (platform.config.dbc_dict == {"pt": "vw_mqb"})
   assert mqb[CAR.SKODA_OCTAVIA_MK3] and mqb[CAR.VOLKSWAGEN_GOLF_MK7] and not all(mqb.values())
   assert not standstill_brake_alert_enabled(car.CarParams(brand="toyota", openpilotLongitudinalControl=True), params)

@@ -64,9 +64,15 @@ def test_a_bad_position_is_none(areas):
   assert measure(areas, fix((math.nan, 11.)), 0.) is None
 
 
+def enters(*args):
+  measured = measure(*args)
+  assert measured is not None
+  return measured[1]
+
+
 @pytest.mark.parametrize("bearing,entering", [(0, True), (30, True), (90, False), (180, False), (270, False), (-30, True)])
 def test_entering_depends_on_the_direction(areas, bearing, entering):
-  assert measure(areas, fix(at(-30, 500), bearing=bearing), 14.)[1] == entering
+  assert enters(areas, fix(at(-30, 500), bearing=bearing), 14.) == entering
 
 
 @pytest.mark.parametrize("kph", [5, 10, 30, 50, 130, 250])
@@ -153,7 +159,7 @@ def test_no_video_after_a_start_close_to_an_area_or_without_a_last_position(area
 
 def test_the_last_position_can_be_old(areas):
   assert measure(areas, fix(at(-500, 500)), 30., 60.) == (pytest.approx(440, abs=3), False)
-  assert measure(areas, fix(at(-130, 500)), 30.)[1] is False and measure(areas, fix(at(-130, 500)), 30., 45.)[1] is True
+  assert enters(areas, fix(at(-130, 500)), 30.) is False and enters(areas, fix(at(-130, 500)), 30., 45.) is True
 
 
 def test_gps_without_a_horizontal_accuracy(areas):

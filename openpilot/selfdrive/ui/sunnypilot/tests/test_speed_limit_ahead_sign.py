@@ -66,7 +66,7 @@ def test_an_error_turns_only_the_sign_off(mocker):
   sign.update()  # with the real ui_state messages
   assert not sign._broken
   mocker.patch.object(sign, "_render", side_effect=AttributeError)
-  sign.render(None, False, None)
+  sign.render(sign_module.rl.Rectangle(60, 0, 476, 240), False, None)
   assert sign._broken
   sign.update()
 
@@ -91,7 +91,7 @@ def test_what_it_shows(mocker, toggle, asking, limit, expected):
   for _ in range(30):
     sign.render(sign_module.rl.Rectangle(60, 0, 476, 240), asking, draw_text)
   assert not sign._broken
-  assert sign_module.rl.draw_circle_v.called == (expected is not None)
+  assert sign_module.rl.draw_circle_v.called == (expected is not None)  # ty: ignore[missing-attribute]
   if expected is not None:
     assert (sign._limit_text, sign._distance_text) == expected and draw_text.called == bool(expected[1])
 
@@ -101,17 +101,23 @@ def camera_sign(sign_id, limit, **extra):
           "time": False, "wet": False, "uncertain": False} | extra
 
 
+def limit_at(signs, now):
+  sign = signs.current(now)
+  assert sign is not None
+  return sign["limit"]
+
+
 def test_camera_signs_one_after_the_other():
   signs = CameraSigns()
   assert signs.current(100.) is None
   raw = json.dumps({"signs": [camera_sign(100_000, 100), camera_sign(100_001, 80, time=True, second=True), camera_sign(100_002, 40, other_lane=True)]}).encode()
   signs.receive(raw, 100.)
-  assert signs.current(100.)["limit"] == 100 and signs.current(103.9)["limit"] == 100
+  assert limit_at(signs, 100.) == 100 and limit_at(signs, 103.9) == 100
   signs.receive(raw, 104.)  # still in the message
-  assert signs.current(104.1)["limit"] == 80 and condition(signs.current(104.1)) == "time"
-  assert signs.current(112.)["limit"] == 80 and signs.current(112.2)["limit"] == 100  # the second one is only shown for a while
+  assert limit_at(signs, 104.1) == 80 and condition(signs.current(104.1) or {}) == "time"
+  assert limit_at(signs, 112.) == 80 and limit_at(signs, 112.2) == 100  # the second one is only shown for a while
   signs.drive(799., 0., "")
-  assert signs.current(113.)["limit"] == 100
+  assert limit_at(signs, 113.) == 100
   signs.drive(2., 0., "")
   assert signs.current(113.) is None
   assert set(signs.signs) == {100_000, 100_001, 100_002}
@@ -212,7 +218,7 @@ def test_what_ends_a_camera_sign(what, stays):
   signs = CameraSigns()
   signs.drive(0., 0., "B 1")
   signs.receive(json.dumps({"signs": [camera_sign(100_000, 70)]}).encode(), 100.)
-  assert signs.current(100.)["limit"] == 70
+  assert limit_at(signs, 100.) == 70
   new = {"end": {"kind": "end"}, "other end": {"kind": "end", "other_lane": True}, "new": {}, "implausible": {"implausible": True}}.get(what)
   if new is not None:
     signs.receive(json.dumps({"signs": [camera_sign(110_000, 0 if "kind" in new else 100, **new)]}).encode(), 110.)
@@ -272,7 +278,7 @@ def test_the_next_limit_can_be_taken_early(mocker, early, pace, color, res):
   glows = {call.args[0].x: call.args[3] for call in glow.call_args_list}
   assert glows.pop(min(glows)) == sign_module.GREEN_GLOW  # the current one keeps its color
   assert list(glows.values()) == ([getattr(sign_module, color)] if color else [])
-  assert any(c.args[1] == "RES" for c in sign_module.rl.draw_text_ex.call_args_list) == bool(res)
+  assert any(c.args[1] == "RES" for c in sign_module.rl.draw_text_ex.call_args_list) == bool(res)  # ty: ignore[missing-attribute]
 
 
 @pytest.mark.parametrize("pace,color", [("reached", "GREEN_GLOW"), ("slowing", "YELLOW_GLOW"), ("tooFast", "RED_GLOW"), ("speedingUp", "BLUE_GLOW"),
