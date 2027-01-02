@@ -18,7 +18,7 @@ from openpilot.common.swaglog import cloudlog
 from openpilot.common.version import get_version
 from openpilot.sunnypilot.local_connect import PAIRING_PARAM
 from openpilot.sunnypilot.local_connect.client import Client, ServerError, WrongServer, directly_connected, parse_address
-from openpilot.sunnypilot.local_link import Refused
+from openpilot.sunnypilot.local_link import Refused, backup
 from openpilot.sunnypilot.local_link.settings import Settings
 
 NetworkType = log.DeviceState.NetworkType
@@ -79,7 +79,7 @@ class Link:
     self._settings.local.refresh(capabilities=clock >= self._next_capabilities)
     if clock >= self._next_capabilities:
       self._next_capabilities = clock + CAPABILITIES_S
-    parts: dict[str, Callable] = {"settings": self._settings.page}
+    parts: dict[str, Callable] = {"settings": self._settings.page, "backup": lambda: backup.make(self._params, self._settings)}
     if self._tsr is not None:
       parts["tsr"] = self._tsr.state
     return {name: make() for name, make in parts.items()}
@@ -91,6 +91,8 @@ class Link:
       raise Refused("driving")
     if what == "set":
       self._settings.set(order.get("key"), order.get("value"))
+    elif what == "restore":
+      return backup.restore(self._params, self._settings, order.get("values"), order.get("expected"))
     elif what == "network" and self._tsr is not None and self._client is not None:
       self._tsr.install(self._client, order.get("network"), order.get("files"))
     else:

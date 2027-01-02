@@ -6,7 +6,7 @@ import pytest
 
 from openpilot.common.params import ParamKeyFlag, Params
 from openpilot.sunnypilot.local_connect.client import ServerError, WrongServer
-from openpilot.sunnypilot.local_link import KEPT_BACK, PARAM, Refused, link
+from openpilot.sunnypilot.local_link import KEPT_BACK, PARAM, Refused, backup, link
 from openpilot.sunnypilot.local_link.settings import Settings, allowed
 from openpilot.sunnypilot.sunnylink.athena.params_guard import BLOCKED_PARAMS
 from openpilot.system.manager.process_config import managed_processes
@@ -53,7 +53,7 @@ def test_what_stays_on_the_device(settings):
   known = {k.decode() for k in settings.local.params.all_keys()}
   assert KEPT_BACK <= known | {"LocalLink"}
   for key in KEPT_BACK | {"AdbEnabled", "GithubSshKeys", "GithubUsername", "BluetoothAllowed", "LocalConnectPairing", "DoReboot", "DoUninstall"}:
-    assert not allowed(key) and key not in settings.items
+    assert not allowed(key) and key not in settings.items and key not in backup.current(settings.local.params)
     with pytest.raises(Refused, match="unknown"):
       settings.set(key, True)
   assert PARAM in BLOCKED_PARAMS and PARAM not in {k.decode() for k in settings.local.params.all_keys(ParamKeyFlag.BACKUP)}
@@ -90,7 +90,40 @@ def test_nothing_changes_while_driving(params, settings):
   params.put_bool("IsOffroad", False, block=True)
   with pytest.raises(Refused, match="driving"):
     settings.set(TOGGLE, True)
+  values = backup.current(params)
+  with pytest.raises(Refused, match="driving"):
+    backup.restore(params, settings, values | {TOGGLE: True}, backup.digest(values))
   assert not params.get_bool(TOGGLE)
+
+
+# *** backup ***
+
+def test_backup_and_restore(params, settings):
+  params.put_bool(TOGGLE, True, block=True)
+  params.put("CameraOffset", 0.123, block=True)
+  params.put("CarPlatformBundle", {"name": "x"}, block=True)
+  made = json.loads(json.dumps(backup.make(params, settings)))
+  assert made["values"][TOGGLE] is True and made["values"]["RainbowMode"] is None and made["names"][TOGGLE]["label"] == "On"
+  assert not backup.NOT_SETTINGS & made["values"].keys()
+
+  params.put_bool(TOGGLE, False, block=True)
+  params.put_bool("RainbowMode", True, block=True)
+  params.put("CameraOffset", 0.1, block=True)
+  before = backup.digest(backup.current(params))
+  assert before != made["digest"]
+  with pytest.raises(Refused, match="changed"):
+    backup.restore(params, settings, made["values"], made["digest"])
+  done = backup.restore(params, settings, made["values"] | {"FromAnotherVersion": 1, "SshEnabled": True, NUMBER: "many"}, before)
+  assert done == {"changed": 3, "skipped": ["FromAnotherVersion", NUMBER, "SshEnabled"]}
+  assert backup.digest(backup.current(params)) == made["digest"] and params.get("RainbowMode") is None
+
+
+def test_nothing_is_written_if_all_of_it_is_wrong(params, settings):
+  digest = backup.digest(backup.current(params))
+  for values in ({}, None, [1], {TOGGLE: "yes"}, {TOGGLE: 1}, {"Nothing": 1}):
+    with pytest.raises(Refused, match="value"):
+      backup.restore(params, settings, values, digest)
+  assert backup.digest(backup.current(params)) == digest
 
 
 # *** the process ***
@@ -135,16 +168,16 @@ def order(server, **what):
 
 def test_sends_only_what_changed(params, server):
   assert server.step() == link.POLL_S
-  assert server.got[0].keys() == {"about", "answers", "settings"} and not server.got[0]["about"]["tsr"]
+  assert server.got[0].keys() == {"about", "answers", "settings", "backup"} and not server.got[0]["about"]["tsr"]
   server.step()
   assert server.got[1].keys() == {"about", "answers"}
   params.put_bool(TOGGLE, True, block=True)
-  server.answer = {"want": ["settings"], "wait": 0}
+  server.answer = {"want": ["backup"], "wait": 0}
   assert server.step() == 0.
-  assert server.got[2].keys() == {"about", "answers", "settings"}
+  assert server.got[2].keys() == {"about", "answers", "settings", "backup"}
   server.answer = {"wait": 0}
   assert server.step() == link.MIN_POLL_S
-  assert server.got[3].keys() == {"about", "answers", "settings"}
+  assert server.got[3].keys() == {"about", "answers", "backup"}
   key = PAIRING["key"]
   assert not re.search(r"dongle|serial|vin\b|ssid", json.dumps(server.got).lower()) and f'"{key}"' not in json.dumps(server.got)
 
