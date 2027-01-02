@@ -1,5 +1,7 @@
+import hashlib
 import json
 import re
+from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
@@ -8,7 +10,8 @@ import pytest
 from openpilot.cereal import messaging
 from openpilot.common.params import Params
 from openpilot.sunnypilot import tsr
-from openpilot.sunnypilot.tsr import Mode, compiler, networks, tsrd
+from openpilot.sunnypilot.local_link import Refused
+from openpilot.sunnypilot.tsr import Mode, compiler, link, networks, tsrd
 from openpilot.sunnypilot.tsr.rules import CHARACTERS, CLASSES, SUPPLEMENTARY, Detection, Plausibility, Roadworks, Sign, SignTracker
 from openpilot.sunnypilot.tsr.sign_log import SignLog
 from openpilot.sunnypilot.tsr.tsrd import UNREADABLE_LENGTH_M, to_message
@@ -247,14 +250,179 @@ def test_the_other_version_if_the_compiler_crashes(mocker, tmp_path, crashes, me
   assert len(tried) == 5 and [f for n, f in tried if n == name] == ([False, True] if name == "text" else [True, False])
 
 
-def test_a_failed_compile_isnt_repeated(mocker, tmp_path):
-  mocker.patch.multiple(compiler, models_present=lambda: True, is_compiled=lambda: False, fingerprint=lambda: "a")
-  queue = SimpleNamespace(get=lambda timeout: "ModelError: wrong")
-  spawn = SimpleNamespace(Queue=lambda: queue, Process=mocker.Mock(return_value=mocker.Mock(exitcode=0)))
+@pytest.fixture
+def folders(mocker, tmp_path):
+  """The compiler with its folders, and a stand-in for the process that compiles"""
+  where = {name: tmp_path / name.lower() for name in ("MODELS", "COMPILED", "NEW_MODELS", "NEW_COMPILED", "OLD_MODELS", "STATE_FILE")}
+  mocker.patch.multiple(compiler, **where)
+  mocker.patch.multiple(tsr, NEW_MODELS=where["NEW_MODELS"], NEW_COMPILED=where["NEW_COMPILED"])
+
+  def models(folder, text):
+    folder.mkdir()
+    for name in tsr.MODEL_FILES:
+      (folder / name).write_text(text)
+
+  def fingerprint(folder=where["MODELS"]):
+    return (folder / "model.json").read_text()
+
+  def is_compiled(models=where["MODELS"], compiled=where["COMPILED"]):
+    return (compiled / "fingerprint").is_file() and (models / "model.json").is_file() and (compiled / "fingerprint").read_text() == fingerprint(models)
+
+  def process(target, args, daemon):
+    answers, source, target_folder, _ = args
+
+    def run():
+      if here.broken:
+        answers.append("ModelError: wrong")
+      else:
+        target_folder.mkdir(exist_ok=True)
+        (target_folder / "fingerprint").write_text(fingerprint(source))
+        answers.append({"text": 9.5})
+    here.calls += 1
+    return SimpleNamespace(start=run, join=lambda: None, exitcode=0)
+
+  class Answers(list):
+    def get(self, timeout):
+      return self.pop()
+
+  mocker.patch.multiple(compiler, fingerprint=fingerprint, is_compiled=is_compiled, models_present=lambda f=where["MODELS"]: tsr.models_present(f))
+  here = SimpleNamespace(**where, models=models, broken=False, calls=0, root=tmp_path, spawn=SimpleNamespace(Queue=Answers, Process=process))
+  here.step = lambda on=True, failed=None: compiler.step(set() if failed is None else failed, SignLog(tmp_path / "log"), here.spawn, on)
+  return here
+
+
+def test_a_failed_compile_isnt_repeated(folders):
+  folders.models(folders.MODELS, "a")
+  folders.broken = True
   failed: set = set()
   for _ in range(3):
-    compiler.step(failed, SignLog(tmp_path), spawn)
-  assert spawn.Process.call_count == 1 and "TSR disabled: ModelError: wrong" in next(tmp_path.glob("*.txt")).read_text()
+    folders.step(failed=failed)
+  assert folders.calls == 1 and "TSR disabled: ModelError: wrong" in next((folders.root / "log").glob("*.txt")).read_text()
+  assert compiler.read_state() == {"state": "failed", "new": False, "error": "ModelError: wrong"}
+  folders.broken = False
+  folders.step()  # the next start
+  assert compiler.read_state() == {"state": "ready", "new": False, "times": {"text": 9.5}}
+
+
+def test_nothing_is_compiled_while_it_is_off(folders):
+  folders.models(folders.MODELS, "a")
+  folders.step(on=False)
+  assert folders.calls == 0 and not tsr.new_networks()
+
+
+@pytest.mark.parametrize("on", [True, False])
+def test_new_networks_take_over_once_they_are_compiled(folders, on):
+  folders.models(folders.MODELS, "a")
+  folders.step()
+  folders.models(folders.NEW_MODELS, "b")
+  assert tsr.new_networks()
+  folders.step(on=on)
+  assert compiler.fingerprint() == "b" and compiler.is_compiled() and (folders.OLD_MODELS / "text.onnx").read_text() == "a"
+  assert not tsr.new_networks() and compiler.read_state()["state"] == "ready" and folders.calls == 2
+  folders.step()
+  assert folders.calls == 2
+
+
+def test_broken_new_networks_change_nothing(folders):
+  folders.models(folders.MODELS, "a")
+  folders.step()
+  folders.models(folders.NEW_MODELS, "b")
+  folders.broken = True
+  folders.step()
+  folders.step()
+  assert compiler.fingerprint() == "a" and compiler.is_compiled() and not tsr.new_networks() and folders.calls == 2
+  assert compiler.read_state() == {"state": "failed", "new": True, "error": "ModelError: wrong"}  # stays there to be read
+
+
+@pytest.mark.parametrize("stop_at", range(4))
+def test_swap_goes_on_after_a_power_loss(mocker, folders, stop_at):
+  folders.models(folders.MODELS, "a")
+  folders.step()
+  folders.models(folders.NEW_MODELS, "b")
+  real, left = Path.rename, [stop_at]
+
+  def rename(self, target):
+    if self.parent == folders.root and self.suffix != ".tmp":
+      if not left[0]:
+        raise KeyboardInterrupt
+      left[0] -= 1
+    return real(self, target)
+  mocker.patch.object(Path, "rename", rename)
+  if stop_at < 3:
+    with pytest.raises(KeyboardInterrupt):
+      folders.step()
+    assert tsr.new_networks()  # so the compiler runs again, also with TSR off
+  else:
+    folders.step()
+  left[0] = 9
+  folders.step(on=False)
+  assert compiler.fingerprint() == "b" and compiler.is_compiled() and not tsr.new_networks()
+
+
+class Files:
+  """Stands in for the client"""
+  def __init__(self, files):
+    self.files = files
+
+  def about(self):
+    return {name: {"size": len(data), "sha256": hashlib.sha256(data).hexdigest()} for name, data in self.files.items()}
+
+  def fetch(self, path, target, size, sha256):
+    name = path.rpartition("name=")[2]
+    if hashlib.sha256(self.files[name]).hexdigest() != sha256:
+      raise ValueError("broken")
+    Path(target).write_bytes(self.files[name])
+
+
+@pytest.fixture
+def tsr_link(mocker, tmp_path):
+  mocker.patch.multiple(link, MODELS=tmp_path / "models", NEW_MODELS=tmp_path / "new", RECEIVED=tmp_path / "receiving", read_state=dict,
+                        models_present=lambda: tsr.models_present(tmp_path / "models"))
+  params = Params()
+  params.put_bool("IsOffroad", True, block=True)
+  params.remove(tsr.PARAM)
+  info = {"classes": list(CLASSES), "supplementary": list(SUPPLEMENTARY), "characters": CHARACTERS, "threshold": 0.6, "created": "2026"}
+  files = {name: name.encode() for name in tsr.MODEL_FILES} | {"model.json": json.dumps(info).encode()}
+  return link.TsrLink(params), Files(files), tmp_path, params
+
+
+def test_installs_new_networks_from_the_server(tsr_link):
+  tsr_part, client, root, _ = tsr_link
+  assert tsr_part.state()["installed"] is None
+  tsr_part.install(client, "0" * 16, client.about())
+  assert tsr.models_present(root / "new") and not (root / "receiving").exists()
+  assert tsr_part.state()["compiler"]["state"] == "waiting" and tsr_part.state()["busy"]
+  with pytest.raises(Refused, match="busy"):
+    tsr_part.install(client, "0" * 16, client.about())
+  (root / "new").rename(root / "models")
+  state = tsr_part.state()
+  assert state["installed"]["id"] == link.network_id({n: a["sha256"] for n, a in client.about().items()}) and state["installed"]["created"] == "2026"
+  json.dumps(state)
+
+
+@pytest.mark.parametrize("what,reason", [("missing", "files"), ("extra", "files"), ("other", "network"), ("broken", "network"), ("large", "value"),
+                                         ("driving", "driving"), ("id", "value")])
+def test_refuses_wrong_networks(tsr_link, what, reason):
+  tsr_part, client, root, params = tsr_link
+  about, network = client.about(), "0" * 16
+  if what == "missing":
+    del about["text.onnx"]
+  elif what == "extra":
+    about["../x"] = about["text.onnx"]
+  elif what == "other":  # made for other classes
+    client.files["model.json"] = b"{}"
+    about = client.about()
+  elif what == "broken":
+    about["text.onnx"] = about["text.onnx"] | {"sha256": "0" * 64}
+  elif what == "large":
+    about["text.onnx"] = about["text.onnx"] | {"size": 10 ** 9}
+  elif what == "driving":
+    params.put_bool("IsOffroad", False, block=True)
+  else:
+    network = "../x"
+  with pytest.raises(Refused, match=reason):
+    tsr_part.install(client, network, about)
+  assert not (root / "new").exists() and not (root / "receiving").exists()
 
 
 def test_errors_dont_end_the_process(mocker, tmp_path):

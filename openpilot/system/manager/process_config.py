@@ -12,7 +12,7 @@ from openpilot.common.hardware.hw import Paths
 from openpilot.sunnypilot.mapd.mapd_manager import MAPD_PATH
 
 from openpilot.sunnypilot.models.helpers import get_active_model_runner
-from openpilot.sunnypilot.tsr import Mode as TsrMode, get_mode as get_tsr_mode, models_present as tsr_models_present
+from openpilot.sunnypilot.tsr import Mode as TsrMode, get_mode as get_tsr_mode, models_present as tsr_models_present, new_networks
 from openpilot.sunnypilot.junctions import PARAM as JUNCTIONS_PARAM
 from openpilot.sunnypilot.local_connect import Service, get_service
 from openpilot.sunnypilot.local_link import PARAM as LOCAL_LINK_PARAM
@@ -113,6 +113,9 @@ def bluetooth_ready(started: bool, params: Params, CP: car.CarParams) -> bool:
 
 def traffic_sign_recognition(started: bool, params: Params, CP: car.CarParams) -> bool:
   return get_tsr_mode(params) != TsrMode.off and tsr_models_present()
+
+def compile_signs(started: bool, params: Params, CP: car.CarParams) -> bool:
+  return traffic_sign_recognition(started, params, CP) or new_networks()
 
 def junction_slow_down(started: bool, params: Params, CP: car.CarParams) -> bool:
   return params.get_bool(JUNCTIONS_PARAM)
@@ -222,7 +225,7 @@ procs += [
 
   # Traffic Sign Recognition
   PythonProcess("tsrd", "openpilot.sunnypilot.tsr.tsrd", and_(only_onroad, traffic_sign_recognition), enabled=not PC),
-  PythonProcess("tsr_compiler", "openpilot.sunnypilot.tsr.compiler", and_(only_offroad, traffic_sign_recognition), enabled=not PC),
+  PythonProcess("tsr_compiler", "openpilot.sunnypilot.tsr.compiler", and_(only_offroad, compile_signs), enabled=not PC),
 
   PythonProcess("secure_areasd", "openpilot.sunnypilot.secure_areas.secure_areasd", and_(only_onroad, pause_video_secure_areas)),
   PythonProcess("secure_areas_updater", "openpilot.sunnypilot.secure_areas.update_areas", and_(only_offroad, pause_video_secure_areas), enabled=not PC),

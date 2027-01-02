@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 import numpy as np
@@ -121,8 +122,9 @@ def compile_network(name: str, path: Path, float16: bool) -> tuple:
     return serialize_jit(run, recorded[0], check)
 
 
-def compile_networks(models: Path = MODELS, compiled: Path = COMPILED) -> dict[str, float]:
-  """Minutes. Returns the ms each network takes with the GPU to itself. Raises if a network has the wrong format or the GPU's result is wrong"""
+def compile_networks(models: Path = MODELS, compiled: Path = COMPILED, progress: Callable[[int], None] = lambda done: None) -> dict[str, float]:
+  """Minutes. progress: how many networks are done. Returns the ms each network takes with the GPU to itself.
+  Raises if a network has the wrong format or the GPU's result is wrong"""
   setup_tinygrad()
   from openpilot.sunnypilot.modeld_v2.helpers import write_bundle
 
@@ -134,7 +136,8 @@ def compile_networks(models: Path = MODELS, compiled: Path = COMPILED) -> dict[s
   cwd = os.getcwd()
   os.chdir(compiled)  # serialize_jit puts its temporary file here
   try:
-    for name in NETWORKS:
+    for done, name in enumerate(NETWORKS):
+      progress(done)
       path, float16 = models / f"{name}.onnx", name not in FLOAT32
       try:
         try:
@@ -147,6 +150,7 @@ def compile_networks(models: Path = MODELS, compiled: Path = COMPILED) -> dict[s
         raise ModelError(f"{name}.onnx: {type(e).__name__}: {e}") from e
   finally:
     os.chdir(cwd)
+  progress(len(NETWORKS))
   tmp = bundle_path(compiled).with_suffix(".tmp")
   write_bundle(str(tmp), parts)
   tmp.replace(bundle_path(compiled))
