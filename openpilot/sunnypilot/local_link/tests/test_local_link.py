@@ -5,9 +5,13 @@ import re
 import pytest
 
 from openpilot.common.params import ParamKeyFlag, Params
+from openpilot.sunnypilot.junctions import PARAM as SIGNS_PARAM
 from openpilot.sunnypilot.local_connect.client import ServerError, WrongServer
 from openpilot.sunnypilot.local_link import KEPT_BACK, PARAM, Refused, backup, link
+from openpilot.sunnypilot.local_link.maps import Maps
 from openpilot.sunnypilot.local_link.settings import Settings, allowed
+from openpilot.sunnypilot.secure_areas import PARAM as AREAS_PARAM, STATUS_PARAM
+from openpilot.sunnypilot.secure_areas.update_areas import DEFAULT_BOX, reload_file, save
 from openpilot.sunnypilot.sunnylink.athena.params_guard import BLOCKED_PARAMS
 from openpilot.system.manager.process_config import managed_processes
 
@@ -126,16 +130,101 @@ def test_nothing_is_written_if_all_of_it_is_wrong(params, settings):
   assert backup.digest(backup.current(params)) == digest
 
 
+# *** maps ***
+
+class CountingMaps(Maps):
+  """Without the internet"""
+  def __init__(self, params, folder):
+    self.asked: list[str] = []
+    super().__init__(params, params, folder / "areas" / "areas.npz", folder / "signs" / "signs.npz", self._answer, folder / "maps.json")
+
+  def _answer(self, country, state):
+    self.asked.append(country)
+    return 1_800_000_000.
+
+
+@pytest.fixture
+def maps(params, tmp_path):
+  return CountingMaps(params, tmp_path)
+
+
+def test_maps(params, maps):
+  state = maps.state(0.)
+  assert state["mapd"]["region"] == "" and state["mapd"]["loaded"] is None and "count" not in state["areas"]
+  for what in ("mapd", "areas", "signs"):
+    with pytest.raises(Refused, match="region"):
+      maps.reload(what)
+  maps.ask_server(0.)
+  assert maps.asked == []
+
+  params.put("OsmLocationName", "DE", block=True)
+  params.put("OsmLocationTitle", "Germany", block=True)
+  params.put("OsmDownloadedDate", "1790000000.5", block=True)
+  maps.ask_server(0.)
+  assert maps._thread is not None
+  maps._thread.join()
+  maps.ask_server(10.)  # not every few seconds
+  state = maps.state(0.)["mapd"]
+  assert maps.asked == ["DE"] and (state["region"], state["loaded"], state["published"], state["busy"]) == ("Germany", 1_790_000_000, 1_800_000_000, False)
+
+  maps.reload("mapd")
+  assert params.get_bool("OsmDbUpdatesCheck") and maps.state(0.)["mapd"]["busy"]
+  with pytest.raises(Refused, match="busy"):
+    maps.reload("mapd")
+  params.put_bool("OsmDbUpdatesCheck", False, block=True)
+  params.put("OSMDownloadProgress", {"total_files": 10, "downloaded_files": 4}, block=True)
+  assert maps.state(0.)["mapd"]["failed"]
+  with pytest.raises(Refused, match="unknown"):
+    maps.reload("../x")
+
+
+def test_a_map_only_counts_as_complete_if_it_was_seen(params, maps):
+  def complete(clock):
+    return maps.state(clock)["mapd"]["complete"]
+  params.put("OsmLocationName", "DE", block=True)
+  params.put("OsmDownloadedDate", "1790000000.5", block=True)
+  assert not complete(0.)  # an older one, nobody knows
+  params.put("OSMDownloadProgress", {"total_files": 10, "downloaded_files": 10}, block=True)
+  assert not complete(1.) and not complete(2.) and complete(4.)
+  params.remove("OSMDownloadProgress")  # a restart
+  assert complete(5.)
+  params.put("OsmDownloadedDate", "1790000100.5", block=True)
+  params.put("OSMDownloadProgress", {"total_files": 10, "downloaded_files": 10}, block=True)
+  assert not complete(6.)  # what the last one left
+  params.put("OSMDownloadProgress", {"total_files": 10, "downloaded_files": 3}, block=True)
+  assert not complete(9.) and maps.state(9.)["mapd"]["failed"]
+  params.remove("OSMDownloadProgress")
+  assert not complete(20.) and not complete(30.)
+
+
+def test_areas_and_signs(params, maps, tmp_path):
+  params.put("OsmLocationName", "DE", block=True)
+  file = tmp_path / "areas" / "areas.npz"
+  save(file, [[50., 10.], [50., 10.1], [50.1, 10.]], [0], DEFAULT_BOX, "DE, AT, CH")
+  for what, param in (("areas", AREAS_PARAM), ("signs", SIGNS_PARAM)):
+    with pytest.raises(Refused, match="off"):
+      maps.reload(what)
+    params.put_bool(param, True, block=True)
+    maps.reload(what)
+  assert reload_file(file).is_file() and (tmp_path / "signs" / "reload").is_file()
+  params.put(STATUS_PARAM, "Jan 01, 2027: update failed", block=True)
+  state = maps.state(0.)
+  assert state["areas"]["count"] == 1 and state["areas"]["region"] == "DE, AT, CH" and state["areas"]["failed"] and state["areas"]["on"]
+  assert "50." not in json.dumps(state)  # no places
+  file.write_bytes(b"broken")
+  assert "count" not in maps.state(0.)["areas"]
+
+
 # *** the process ***
 
 class Server:
   """Stands in for the client, and asks it with the real process"""
-  def __init__(self, params, routes):
+  def __init__(self, params, maps, routes):
     self.got: list[dict] = []
     self.answer: dict = {}
     self.error: Exception | None = None
     self.closed, self.routes = 0, routes
-    self.process = link.Link(params, lambda pairing: self, str(routes), lambda p: None)
+    self.process = link.Link(params, params, lambda pairing: self, str(routes), lambda p: None, maps)
 
   def step(self, online=True):
     return self.process.step(online, {"free": 1}, 0.)
@@ -152,11 +241,11 @@ class Server:
 
 
 @pytest.fixture
-def server(params, tmp_path):
+def server(params, maps, tmp_path):
   routes = tmp_path / "routes"
   routes.write_text(HOME)
   params.put("LocalConnectPairing", PAIRING, block=True)
-  return Server(params, routes)
+  return Server(params, maps, routes)
 
 
 def order(server, **what):
@@ -168,16 +257,16 @@ def order(server, **what):
 
 def test_sends_only_what_changed(params, server):
   assert server.step() == link.POLL_S
-  assert server.got[0].keys() == {"about", "answers", "settings", "backup"} and not server.got[0]["about"]["tsr"]
+  assert server.got[0].keys() == {"about", "answers", "settings", "backup", "maps"} and not server.got[0]["about"]["tsr"]
   server.step()
   assert server.got[1].keys() == {"about", "answers"}
   params.put_bool(TOGGLE, True, block=True)
-  server.answer = {"want": ["backup"], "wait": 0}
+  server.answer = {"want": ["maps"], "wait": 0}
   assert server.step() == 0.
   assert server.got[2].keys() == {"about", "answers", "settings", "backup"}
   server.answer = {"wait": 0}
   assert server.step() == link.MIN_POLL_S
-  assert server.got[3].keys() == {"about", "answers", "backup"}
+  assert server.got[3].keys() == {"about", "answers", "maps"}
   key = PAIRING["key"]
   assert not re.search(r"dongle|serial|vin\b|ssid", json.dumps(server.got).lower()) and f'"{key}"' not in json.dumps(server.got)
 

@@ -7,8 +7,8 @@ from openpilot.common.params import Params
 from openpilot.sunnypilot.junctions import update_signs
 from openpilot.sunnypilot.junctions.roads import point_key
 from openpilot.sunnypilot.junctions.signs import SignMap
-from openpilot.sunnypilot.junctions.update_signs import Updater
-from openpilot.sunnypilot.secure_areas.update_areas import MAX_AGE_S
+from openpilot.sunnypilot.junctions.update_signs import Updater, read_state
+from openpilot.sunnypilot.secure_areas.update_areas import MAX_AGE_S, reload_file
 
 BOX = (10., 20., 13., 23.)
 NOW = 1_800_000_000.
@@ -80,3 +80,18 @@ def test_download(monkeypatch):
   signs = update_signs.download(BOX, pause=0.)
   assert len(asked) == 4 and "(10.0,20.0,12.0,22.0)" in asked[0] and len(signs.points) == 3
   assert np.array_equal(signs.box, BOX)
+
+
+def test_reload_and_what_the_page_shows(world):
+  world.params.put("OsmLocationName", "DE", block=True)
+  assert world.step() and read_state(world.path) == {"busy": False, "failed": False, "region": "DE, AT, CH"}
+
+  def ask():
+    reload_file(world.path).touch()
+    os.utime(reload_file(world.path), (world.now + 1., world.now + 1.))
+  ask()
+  world.fails = True
+  assert not world.step() and read_state(world.path)["failed"] and world.downloads == 2
+  world.fails = False
+  ask()  # doesn't wait for the next try
+  assert world.step() and not read_state(world.path)["failed"] and not world.step()

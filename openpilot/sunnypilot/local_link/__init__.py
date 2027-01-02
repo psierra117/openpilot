@@ -5,6 +5,7 @@ only be turned on here on the device.
 link.py      the process: tells the server about the device and asks whether somebody pressed something there
 settings.py  the settings of settings_ui.json, with the rules evaluated here
 backup.py    the values to back up, and putting them back
+maps.py      sunnypilot's maps, the secure areas and the signs for junctions
 
 The device only asks, nothing listens on it. It uses the pairing of local connect, so the same certificate check, and it only runs
 while the car is off. An order is only valid for some seconds and is never kept for later. Every order is checked here again.
