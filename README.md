@@ -75,6 +75,9 @@ How it works:
 * The additional settings and the sunnylink app, under Device, show how many files are left and whether it's paired. When the storage is full, the oldest drives are deleted, sent or not, as in openpilot.
 * Address and key stay on the device. They are not in the logs or backups and sunnylink can't read them. The two lines in the app go through sunnylink's servers, so they can tell for example whether the device is in your home Wi-Fi.
 
+**Local Link (Experimental)**, under Developer: the page of your local connect server can then also show this device and change its settings, back them up and reload its maps. Off by default, and it can only be turned on here on the device.
+It works while the car is off and the device is in your home Wi-Fi. The device asks the server every few seconds, nothing listens on the device. Every change is checked here again, and nothing is kept for later. SSH, ADB, pairing, GitHub keys, the connect service and the test modes can't be changed or backed up there. Everybody who can log in to the page can change the other settings.
+
 local connect and off don't stop every request to comma: the pairing status, notifications and GPS assistance data are still fetched, and so are maps and routes if navigation is on. sunnylink has its own settings.
 
 **No Video at Military Sites & Airports**, under Toggles in the additional settings and in the sunnylink app, is off by default. No camera's video is recorded there. It stops within 15 m of such an area and when the car is about to enter one. The log is still written, and the cameras stay on because the driving model needs them.
