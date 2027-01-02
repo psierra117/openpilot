@@ -192,6 +192,7 @@ inline static std::unordered_map<std::string, ParamKeyAttributes> keys = {
     {"LocalConnectAddress", {PERSISTENT | DONT_LOG, STRING}},
     {"LocalConnectCandidate", {PERSISTENT | DONT_LOG, JSON}},
     {"LocalConnectPairing", {PERSISTENT | DONT_LOG, JSON}},
+    {"LocalLink", {PERSISTENT, BOOL, "0"}},
     {"PauseVideoSecureAreas", {PERSISTENT | BACKUP, BOOL, "0"}},
     {"SecureAreasStatus", {PERSISTENT, STRING, "No areas yet"}},
     {"DistanceWarning", {PERSISTENT | BACKUP, BOOL, "0"}},

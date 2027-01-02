@@ -15,6 +15,7 @@ from openpilot.sunnypilot.models.helpers import get_active_model_runner
 from openpilot.sunnypilot.tsr import Mode as TsrMode, get_mode as get_tsr_mode, models_present as tsr_models_present
 from openpilot.sunnypilot.junctions import PARAM as JUNCTIONS_PARAM
 from openpilot.sunnypilot.local_connect import Service, get_service
+from openpilot.sunnypilot.local_link import PARAM as LOCAL_LINK_PARAM
 from openpilot.sunnypilot.secure_areas import PARAM as SECURE_AREAS_PARAM, Recording, video_allowed
 from openpilot.sunnypilot.sunnylink.utils import sunnylink_need_register, sunnylink_ready, use_sunnylink_uploader
 
@@ -133,6 +134,9 @@ def run_encoderd(started: bool, params: Params, CP: car.CarParams) -> bool:
 def local_connect_chosen(started: bool, params: Params, CP: car.CarParams) -> bool:
   return get_service(params) == Service.local
 
+def local_link(started: bool, params: Params, CP: car.CarParams) -> bool:
+  return get_service(params) == Service.local and params.get_bool(LOCAL_LINK_PARAM)
+
 def uploader_ready(started: bool, params: Params, CP: car.CarParams) -> bool:
   if get_service(params) != Service.comma:
     return False
@@ -197,6 +201,7 @@ procs = [
   PythonProcess("uploader", "openpilot.system.loggerd.uploader", uploader_ready),
   PythonProcess("statsd", "openpilot.sunnypilot.system.statsd", always_run),
   PythonProcess("local_uploader", "openpilot.sunnypilot.local_connect.local_uploader", and_(only_offroad, local_connect_chosen)),
+  PythonProcess("local_link", "openpilot.sunnypilot.local_link.link", and_(only_offroad, local_link), enabled=not PC),
 
   # debug procs
   PythonProcess("webrtcd", "openpilot.system.webrtc.webrtcd", or_(livestream, notcar)),

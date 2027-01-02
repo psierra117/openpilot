@@ -19,6 +19,7 @@ HASH_TIMEOUT_S = 300  # the server reads a whole file again before it confirms i
 CHUNK = 1 << 20
 SEARCH_TIMEOUT_S = 1.5
 SEARCH_THREADS = 64
+MAX_LINK_ANSWER = 1 << 20
 MAX_HOSTS = 1024  # a larger network isn't searched
 
 
@@ -129,15 +130,15 @@ class Client:
       self._connection.close()
       self._connection = None
 
-  def _request(self, method: str, path: str, body=None, length: int = 0) -> dict:
+  def _request(self, method: str, path: str, body=None, length: int = 0, max_answer: int = 65536, timeout: int | None = None) -> dict:
     if self._connection is None:
       self._connection = http.client.HTTPSConnection(self._host, self._port, timeout=TIMEOUT_S, context=self._context)
     try:
       self._connection.request(method, path, body=body, headers={"Authorization": f"Bearer {self._key}", "Content-Length": str(length)})
       if self._connection.sock is not None:
-        self._connection.sock.settimeout(HASH_TIMEOUT_S if length else TIMEOUT_S)
+        self._connection.sock.settimeout(timeout or (HASH_TIMEOUT_S if length else TIMEOUT_S))
       response = self._connection.getresponse()
-      data = response.read(65536)
+      data = response.read(max_answer)
     except ssl.SSLCertVerificationError as e:
       self.close()
       raise WrongServer from e
@@ -170,6 +171,39 @@ class Client:
       if e.status not in (400, 404):
         raise
       self._tells_progress = False
+
+  def link(self, message: dict) -> dict:
+    """For local link: what the device says about itself, and what the server wants"""
+    body = json.dumps(message).encode()
+    return self._request("POST", "/v1/link", body, len(body), MAX_LINK_ANSWER, TIMEOUT_S)
+
+  def fetch(self, path: str, target: str, size: int, sha256: str) -> None:
+    """Downloads a file. Raises ValueError if it isn't the one that was announced"""
+    if self._connection is None:
+      self._connection = http.client.HTTPSConnection(self._host, self._port, timeout=TIMEOUT_S, context=self._context)
+    try:
+      self._connection.request("GET", path, headers={"Authorization": f"Bearer {self._key}"})
+      response = self._connection.getresponse()
+      if response.status != 200:
+        self.close()
+        raise ServerError(response.status)
+      digest, got = hashlib.sha256(), 0
+      with open(target, "wb") as f:
+        while got <= size and (chunk := response.read(CHUNK)):
+          digest.update(chunk)
+          f.write(chunk)
+          got += len(chunk)
+        f.flush()
+        os.fsync(f.fileno())
+    except ssl.SSLCertVerificationError as e:
+      self.close()
+      raise WrongServer from e
+    except (OSError, http.client.HTTPException):
+      self.close()
+      raise
+    if got != size or digest.hexdigest() != sha256:
+      self.close()
+      raise ValueError("the file is broken")
 
   def upload(self, folder: str, name: str, path: str) -> None:
     """Returns once the server has the whole file and checked it"""

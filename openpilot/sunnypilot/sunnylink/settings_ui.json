@@ -1902,6 +1902,25 @@
               "title": "Enable SSH"
             },
             {
+              "key": "LocalLink",
+              "widget": "toggle",
+              "blocked": true,
+              "title": "Local Link (Experimental)",
+              "description": "Lets your local connect server show this device's status, change its settings, back them up and reload its maps, on the server's page. Only while the car is off and the device is in your home Wi-Fi. Everybody who can log in there can do this. This can only be turned on here on the device.",
+              "visibility": [
+                {
+                  "type": "param",
+                  "key": "ConnectService",
+                  "equals": 1
+                }
+              ],
+              "enablement": [
+                {
+                  "type": "offroad_only"
+                }
+              ]
+            },
+            {
               "key": "JoystickDebugMode",
               "widget": "toggle",
               "title": "Joystick Debug Mode",
