@@ -580,3 +580,98 @@ def test_doesnt_go_on_if_it_wasnt_only_the_car(other):
   v = d.kph
   d.run(15.)
   assert d.kph < v + 5.
+
+
+class Behind(Drive):
+  """Another car ahead. In place of the MPC a simple law for keeping the distance, which shouldn't have to do much"""
+  def __init__(self, gap, lead_kph, kph=70., **kwargs):
+    self.lead_v, self.hidden = lead_kph / 3.6, False
+    self.gap: float | None = None
+    self.log: list[tuple[float, float, float | None]] = []
+    super().__init__(kph, **kwargs)
+    self.gap = gap
+    self.log.clear()
+
+  def run(self, seconds):
+    for _ in range(round(seconds / DT_MDL)):
+      plan = self.v + self.a_model * T
+      gap = None if self.hidden else self.gap
+      lead = NS(present=gap is not None, dRel=gap, vLead=self.lead_v)
+      sm = {"radarState": NS(leadOne=lead, leadTwo=NS(present=False)), "controlsState": NS(curvature=self.curvature),
+            "carState": NS(vEgo=self.v, leftBlinker=False, rightBlinker=False, gasPressed=False),
+            "selfdriveState": log.SelfdriveState.new_message(personality=self.personality).as_reader(),
+            "modelV2": NS(velocity=NS(x=list(plan)), action=NS(shouldStop=False))}
+      self.speed_up.update(sm, True, False, False, self.v, self.set, False, self.limit / 3.6)
+      prev, self.a_cruise = self.a, get_cruise_accel(self.set, self.v, self.a_cruise, self.a, DT_MDL)
+      self.a = min(self.a_cruise, self.speed_up.lift(sm, self.a_model, self.a_cruise, prev, 0., self.source, follow_distance=1.75 * self.v + 6.))
+      if gap is not None:
+        wanted = 1.75 * self.v + 6. + self.v * (self.v - self.lead_v) / (2. * 1.2)
+        self.follow = 1. - (max(wanted, 1.) / max(gap, 1.)) ** 2
+        self.a = min(self.a, self.follow)
+      self.v += self.a * DT_MDL
+      if self.gap is not None:
+        self.gap += (self.lead_v - self.v) * DT_MDL
+      self.log.append((self.a, self.v, self.gap))
+
+
+def test_a_car_far_ahead_doesnt_end_it_at_once():
+  """As on a real drive: 96 km/h, 120 m. It went from 0.8 to 0.04 m/s^2 in 0.4 s"""
+  d = Behind(None, 95., kph=80.)
+  d.raise_to(110).run(4.)
+  before, d.gap = d.a, 120.
+  d.log.clear()
+  d.run(30.)
+  a = [x for x, _, _ in d.log]
+  assert before > 0.7 and a[8] > 0.5 and float(np.diff(a).min()) > -0.05
+  assert max(v for _, v, _ in d.log) < d.lead_v + 2.5  # a bit over CLOSING
+
+
+@pytest.mark.parametrize("gap,lead_kph", [(80., 70.), (150., 80.), (60., 72.)])
+def test_closes_the_gap_gently(gap, lead_kph):
+  d = Behind(gap, lead_kph, a_model=0.)
+  d.raise_to(100).run(90.)
+  accels = [a for a, _, _ in d.log]
+  assert min(g / v for _, v, g in d.log if g is not None) > 1.75 and min(accels) > -0.4 and max(accels) <= 1.
+  assert d.gap is not None and d.gap < min(gap, 62.) and abs(d.v - d.lead_v) < 0.5 and max(v for _, v, _ in d.log) < d.lead_v + 2.1
+
+
+@pytest.mark.parametrize("gap,lead_kph", [(40., 70.), (80., 55.)])
+def test_near_or_slower_is_up_to_the_model(gap, lead_kph):
+  d = Behind(gap, lead_kph)
+  d.raise_to(100).run(2.)
+  assert d.hardest <= 0.06 and max(a for a, _, _ in d.log[20:]) <= 0.06
+
+
+def test_a_car_that_is_lost_for_a_moment_doesnt_change_much():
+  d = Behind(90., 75.)
+  d.raise_to(100).run(5.)
+  for _ in range(5):
+    d.hidden = not d.hidden
+    before = d.a
+    d.run(0.5)
+    assert abs(d.a - before) < 0.3
+
+
+def test_goes_on_when_the_car_ahead_gets_away():
+  d = Behind(40., 70., kph=90.)
+  d.limit, d.a_model = 100., -0.5
+  d.raise_to(100).run(12.)
+  assert d.v < 75 / 3.6
+  d.a_model, d.lead_v, d.gap = 0.05, 90 / 3.6, 60.
+  d.run(25.)
+  assert d.v > 82 / 3.6
+
+
+@pytest.mark.parametrize("eases,lead_kph", [(True, 50.), (False, 40.)])
+def test_eases_off_behind_a_slower_car(eases, lead_kph):
+  """Already more than 7 km/h faster when it shows up. Much slower ones are up to the model at once"""
+  d = Behind(None, lead_kph, kph=50.)
+  d.raise_to(80).run(4.)
+  assert d.a > 0.7 and d.v > d.lead_v + 2.2
+  d.gap = 120.
+  d.log.clear()
+  d.run(4.)
+  a = [x for x, _, _ in d.log]
+  assert (a[10] > 0.3) == eases and a[-1] <= 0.06
+  if eases:
+    assert min(np.diff(a)) > -0.05

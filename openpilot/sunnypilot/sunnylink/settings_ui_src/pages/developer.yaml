@@ -257,9 +257,11 @@ sections:
     widget: toggle
     title: Speed-Up Helper (Experimental)
     description: After a higher limit, + or RESUME the car speeds up steadily to the set speed on a clear road, also where the driving model
-      would hesitate. How fast depends on the driving personality. It also helps when the car falls behind the set speed for no reason.
-      Shortly before a lower limit, curve or junction that the map knows it only holds the speed. When off, the driving model alone decides
-      how fast the car speeds up.
+      would hesitate. How fast depends on the driving personality. Behind a car that
+      is still far ahead it speeds up less and less until the following distance. It
+      also helps when the car falls behind the set speed for no reason. Shortly
+      before a lower limit, curve or junction that the map knows it only holds the
+      speed. When off, the driving model alone decides how fast the car speeds up.
     visibility:
     - type: capability
       field: volkswagen_mqb
