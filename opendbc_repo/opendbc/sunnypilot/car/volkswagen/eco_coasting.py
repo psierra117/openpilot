@@ -2,8 +2,8 @@
 
 Without cruise the car opens the clutch in E when the driver lets go of the gas. With cruise the stock ACC and openpilot don't
 allow it. Here it's allowed while the car, rolling freely on this slope, is at least about as fast as cruise wants it, and not
-more than 3 % above the set speed. The gearbox is asked to, but the car decides. It doesn't when the engine says no, for example while
-the particle filter is regenerated.
+more than 3 % above the set speed, except when it rolls down to a new, lower one. The gearbox is asked to, but the car decides. It
+doesn't when the engine says no, for example while the particle filter is regenerated.
 
 How the car rolls also depends on the load, the tires and the wind. The difference to the measured car is learned on every drive
 while the clutch is really open, with and without cruise.
@@ -41,6 +41,7 @@ MAX_OVER, BACK = 1.03, 1.005  # of the set speed
 # A hill that made the car too fast would do it again and again. Cruise holds the speed there until rolling holds it as well
 HOLDS_ACCEL = -0.02  # m/s^2, rolling surely doesn't make the car faster below it
 HOLDS_S = 2.
+SLOWER_ACCEL = -0.1  # m/s^2, rolling makes the car slower below it, for a new, lower set speed
 HYPERMILING_MAX = 100 / 3.6  # m/s, the highest speed for "Hypermiling in E" (hypermiling.py)
 FAR_BELOW = 0.97  # of the set speed, for example after it was raised: there's room to roll again
 
@@ -56,6 +57,7 @@ class RollEstimate:
     self.dt = dt
     self._pitch: float | None = None
     self.too_fast = False  # above 3 %, until the car is about back at the set speed. If it rolled there, the hill has to be over, too
+    self.coming_down = False  # rolling makes it slower, and it hasn't been at the new set speed yet
     self._set_speed = 0.
     self._settled = False  # has been at the set speed since cruise was turned on or the set speed changed
     self._holds_s = 0.
@@ -81,6 +83,7 @@ class RollEstimate:
     elif v_ego < set_speed * FAR_BELOW or (v_ego <= set_speed * BACK and (not self._settled or self._holds_s >= HOLDS_S)):
       self.too_fast = False
     self._settled |= v_ego <= set_speed * BACK
+    self.coming_down = not self._settled and roll is not None and roll < SLOWER_ACCEL
 
 
 class RollLearner:
@@ -125,7 +128,7 @@ class EcoCoasting:
     CS.roll_offset = self.learner.offset  # for the planner
     low, high = SURPLUS_KEEP if self.active else SURPLUS
     ready = (controls_speed and CS.coasting_allowed and
-             CS.out.gearShifter == GearShifter.eco and CS.out.vEgo > MIN_SPEED and not self._estimate.too_fast and
+             CS.out.gearShifter == GearShifter.eco and CS.out.vEgo > MIN_SPEED and (not self._estimate.too_fast or self._estimate.coming_down) and
              roll is not None and accel >= MIN_ACCEL and low <= roll - accel <= high)
     self._ready_s = self._ready_s + self.dt if ready else 0.
     self.active = bool(ready and (self.active or self._ready_s >= WAIT_S))

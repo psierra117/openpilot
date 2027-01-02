@@ -169,8 +169,13 @@ sections:
     title: Hypermiling in E (Experimental)
     description: Saves fuel while the gear selector is in E. Not faster than 100 km/h (62 mph), also with a higher set speed. On hills from about 2 % the car gets slower
       instead of using more gas, down to 80 km/h (50 mph), or 5 % below a lower set speed or limit, and downhill it gets faster again by rolling. Behind
-      another car or a truck it keeps the following distance uphill. It rolls towards lower limits up to 300 m earlier. With cruise on, the gearbox may open the clutch and coast, as it does
-      without cruise, downhill up to 3 % faster than the set speed. Whether it coasts is up to the car. Watch the traffic behind you, the gas pedal or D ends it.
+      another car or a truck it keeps the following distance uphill. It rolls down
+      to lower limits and brakes only if the car would otherwise pass the sign more
+      than 5 km/h too fast or wouldn't be at the limit about 120 m behind it. It
+      also rolls for a moment before it brakes for a curve or a junction. With
+      cruise on, the gearbox may open the clutch and coast, as it does without
+      cruise, downhill up to 3 % faster than the set speed. Whether it coasts is up
+      to the car. Watch the traffic behind you, the gas pedal or D ends it.
     visibility:
     - type: capability
       field: volkswagen_mqb

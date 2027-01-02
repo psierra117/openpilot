@@ -8,7 +8,8 @@ from opendbc.sunnypilot.car.volkswagen.eco_coasting import roll_accel
 from openpilot.common.realtime import DT_MDL
 from openpilot.selfdrive.controls.lib.longitudinal_planner import get_cruise_accel
 from openpilot.sunnypilot.selfdrive.controls.lib.eco_roll import EcoRoll
-from openpilot.sunnypilot.selfdrive.controls.lib.hypermiling import SAG_DECEL, Hypermiling, pulse_accel
+from openpilot.sunnypilot.selfdrive.controls.lib.hypermiling import (BEHIND_M, GO_ON_S, SAG_DECEL, Hypermiling, LimitAhead, SlowAhead, needed_decel,
+                                                                          pulse_accel, tolerance)
 
 Gear = car.CarState.GearShifter
 VW, ON = NS(brand="volkswagen"), NS(flags=5)
@@ -27,14 +28,14 @@ def drive(percent, seconds, kph=100., set_kph=100., v_cruise_kph=None, gear=Gear
     sm["radarState"].leadOne = NO_LEAD if gap is None else NS(present=True, dRel=gap)
     sm["carControl"].orientationNED = [0., math.atan(slope(t) / 100), 0.] if orientation else []
     v_cruise = (v_cruise_kph or set_kph) / 3.6
-    slow_to = (limit[0] / 3.6, limit[1] - x) if limit else None
+    ahead = LimitAhead(limit[0] / 3.6, limit[1] - x, False) if limit else None
     if limit and x > limit[1]:
-      v_cruise, slow_to = limit[0] / 3.6, None
+      v_cruise, ahead = limit[0] / 3.6, None
     eco.start(sm, engaged)
     target = eco.limit(v_cruise)
-    a = eco.update(sm, v, v_cruise, get_cruise_accel(target, v, a_cruise, a_cruise, DT_MDL), a_cruise, 1.75 * v + 6., slow_to)
-    if slow_to is not None and eco.slowing:
-      target = min(target, slow_to[0])
+    a = eco.update(sm, v, v_cruise, get_cruise_accel(target, v, a_cruise, a_cruise, DT_MDL), a_cruise, 1.75 * v + 6., ahead)
+    if eco.slow_speed > 0.:
+      target = min(target, eco.slow_speed)
     a_cruise = roll.update(sm, engaged, v, eco.roll_set_speed(set_kph / 3.6, v_cruise), target, a, a_cruise)
     v = max(0., v + a_cruise * DT_MDL)
     x += v * DT_MDL
@@ -193,3 +194,97 @@ def test_off(no, percent):
 def test_without_a_slope_only_the_highest_speed():
   speeds, _ = drive(5., 40., set_kph=130., orientation=False)
   assert 99. < min(speeds) and max(speeds) < 100.2
+
+
+def to_limit(kph, limit_kph, known, counts_at, percent=0., seconds=60., on=True, curve_kph=None, real_percent=None):
+  """The map knows the limit from known m before the sign on, Speed Limit Assist takes it counts_at m before it.
+  Returns distance to the sign, speed and acceleration, and how long the car rolled"""
+  eco = Hypermiling(VW, ON if on else NS(flags=1))
+  v, a, x, limit = kph / 3.6, 0., -known, limit_kph / 3.6
+  sm = {"carControl": NS(orientationNED=[0., math.atan(percent / 100), 0.]), "carState": NS(gearShifter=Gear.eco), "carStateSP": NS(rollOffset=0.),
+        "radarState": NS(leadOne=NO_LEAD)}
+  log, rolled = [], 0.
+  for _ in range(round(seconds / DT_MDL)):
+    counts = x >= -counts_at
+    v_cruise = min(limit if counts else kph / 3.6, curve_kph / 3.6 if curve_kph else 99.)
+    ahead = LimitAhead(limit, -x, counts) if x < 30. else None  # then the map has moved on
+    eco.start(sm, True)
+    a = eco.update(sm, v, v_cruise, get_cruise_accel(v_cruise, v, a, a, DT_MDL, -1.5 if counts else -0.5), a, 50., ahead)
+    rolled += DT_MDL * (a < -0.05 and abs(a - roll_accel(v, math.atan(percent / 100))) < 0.03)
+    v += a * DT_MDL
+    x += v * DT_MDL
+    log.append((x, v * 3.6, a))
+  return log, rolled
+
+
+def at(log, x):
+  return next(v for d, v, _ in log if d >= x)
+
+
+@pytest.mark.parametrize("kph,limit_kph,known,counts_at", [(100, 70, 757, 400), (100, 70, 490, 427), (100, 80, 770, 307), (80, 60, 766, 220), (100, 70, 1243, 400)])
+def test_rolls_down_to_a_limit(kph, limit_kph, known, counts_at):
+  log, rolled = to_limit(kph, limit_kph, known, counts_at)
+  assert rolled > 10. and at(log, 0.) < limit_kph + tolerance(limit_kph / 3.6) * 3.6 + 0.5
+  assert at(log, BEHIND_M + 15.) < limit_kph + 1. and min(a for _, _, a in log) > -0.8
+  assert limit_kph - 1. < min(v for _, v, _ in log) and abs(log[-1][1] - limit_kph) < 0.5
+
+
+@pytest.mark.parametrize("known,counts_at,percent", [(200, 200, 0.), (400, 400, -4.), (757, 400, -6.)])
+def test_brakes_when_rolling_is_not_enough(known, counts_at, percent):
+  log, _ = to_limit(100, 70, known, counts_at, percent)
+  assert min(a for _, _, a in log) < -0.45
+  assert at(log, 0.) < 75.6 and at(log, BEHIND_M + 15.) < 71.5
+
+
+def test_a_limit_that_shows_up_late_is_braked_for_as_before():
+  log, _ = to_limit(100, 50, 60, 60)
+  assert min(a for _, _, a in log) < -1.4
+
+
+def test_a_curve_goes_first():
+  log, _ = to_limit(100, 70, 400, 400, curve_kph=60., seconds=20.)
+  assert min(a for _, _, a in log[:100]) < -0.95  # the cruise law may use it all
+
+
+def test_uphill_it_is_not_slower_than_the_limit():
+  log, _ = to_limit(100, 70, 757, 350, 4.)
+  assert min(v for _, v, _ in log) > 66.
+
+
+def test_no_warning_while_it_rolls():
+  from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.limit_pace import TOO_FAST
+  for kph in range(30, 101, 10):
+    assert kph + tolerance(kph / 3.6) * 3.6 + 0.9 < TOO_FAST * kph
+  assert [round(tolerance(kph / 3.6) * 3.6, 1) for kph in (10, 30, 50, 60, 100)] == [0., 1.6, 4., 5., 5.]
+  assert needed_decel(20., 25., 100.) == 0.
+
+
+def test_rolls_before_a_junction():
+  eco = Hypermiling(VW, ON)
+  sm = {"carControl": NS(orientationNED=[0., 0., 0.]), "carState": NS(gearShifter=Gear.eco), "carStateSP": NS(rollOffset=0.), "radarState": NS(leadOne=NO_LEAD)}
+  def accel(distance, speed=8.3, brakes_at=250., seconds=2.):
+    a = 0.
+    for _ in range(round(seconds / DT_MDL)):
+      eco.start(sm, True)
+      a = eco.update(sm, 27.7, 27.7, 0., a, 50., None, [SlowAhead(speed, distance, brakes_at)])
+    return a
+  assert accel(600.) == 0. and accel(380.) == pytest.approx(roll_accel(27.7, 0.), abs=0.01) and eco.slow_speed == 8.3
+  assert accel(200.) == 0. and accel(380., speed=26.) == 0.  # the junction planner brakes, or it's not worth it
+  eco.start(sm, False, go_on=True)  # the gas pedal: cruise doesn't control the speed meanwhile
+  assert accel(380., seconds=GO_ON_S - 3.) == 0. and accel(380., seconds=5.) < -0.3
+
+
+@pytest.mark.parametrize("percent", [0., -4.])
+@pytest.mark.parametrize("vision,distance", [(True, 350.), (False, 350.), (False, 250.)])
+def test_a_curve_before_the_sign(percent, vision, distance):
+  """80 km/h in the curve, 70 behind it: no rolling into the curve. Cruise brakes with 0.5 m/s^2, 250 m isn't enough for that"""
+  eco, v, a, x = Hypermiling(VW, ON), 100 / 3.6, 0., 0.
+  sm = {"carControl": NS(orientationNED=[0., math.atan(percent / 100), 0.]), "carState": NS(gearShifter=Gear.eco), "carStateSP": NS(rollOffset=0.),
+        "radarState": NS(leadOne=NO_LEAD)}
+  while x < distance:
+    eco.start(sm, True)
+    slow = SlowAhead(80 / 3.6, 0., -math.inf) if vision else SlowAhead(80 / 3.6, distance - x, 150.)
+    a = eco.update(sm, v, 70 / 3.6, get_cruise_accel(70 / 3.6, v, a, a, DT_MDL, -0.5), a, 50., LimitAhead(70 / 3.6, distance + 200. - x, True), [slow])
+    v += a * DT_MDL
+    x += v * DT_MDL
+  assert v * 3.6 < (80.5 if distance > 300. else 83.)

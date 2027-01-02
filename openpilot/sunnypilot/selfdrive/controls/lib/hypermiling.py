@@ -7,19 +7,25 @@
 - Downhill, from 80 km/h on, it only gets as fast as it rolls.
 - Behind another car or a truck it keeps the following distance uphill as well, for the slipstream. That distance isn't changed,
   and trucks aren't told apart from cars.
-- It rolls towards a lower speed limit, up to EARLY_M before the normal braking. Only if that limit counts without a question.
+- It rolls towards a lower speed limit, from up to EARLY_M before the normal braking on, and goes on when the limit counts. The
+  car may pass the sign a little too fast (OVER) and be at the limit BEHIND_M behind it. It only brakes if rolling isn't enough for
+  that. Only for the map's limits, and only if they count without a question or the driver has taken them.
+- It also rolls for a moment before it has to brake for a curve or a junction that the map knows. That braking doesn't change.
 - It speeds up with pulse_accel(), also with the speed-up helper's own setting off: measured on an Octavia RS TDI, up to 80 km/h
   the engine is more efficient with a higher load, above that it makes no difference. Not more, so that the gearbox stays in a high gear.
 
-It only ever lowers what cruise asks for. The one exception is above 100 km/h, where it lets the car roll instead of braking it.
+It lowers what cruise asks for, with two exceptions where it lets the car roll instead of braking it: above 100 km/h and down to a
+lower limit.
 The driving model, a car ahead, curves and junctions count as before.
 """
 import math
+from collections.abc import Iterable
+from typing import NamedTuple
 
 import numpy as np
 
 from opendbc.car.structs import car
-from opendbc.sunnypilot.car.volkswagen.eco_coasting import HYPERMILING_MAX, roll_accel
+from opendbc.sunnypilot.car.volkswagen.eco_coasting import HYPERMILING_MAX, ROLL, roll_accel
 from opendbc.sunnypilot.car.volkswagen.values import VolkswagenFlagsSP
 from openpilot.common.constants import CV
 from openpilot.common.realtime import DT_MDL
@@ -44,12 +50,41 @@ OVER_DECEL = -0.15  # m/s^2, at least, above the highest speed
 EARLY_M = 300.
 ROLL_DECEL = (0.15, EARLY_DECEL)  # m/s^2
 SLOW_MARGIN = 0.5  # m/s
+OVER = 5 * CV.KPH_TO_MS  # over the limit at its sign. Less below 60 km/h, so that the warning of limit_pace.py doesn't sound
+BEHIND_M = 120.
+REACHED = 0.2  # m/s
+CURVE_S = 1.5
+LIMIT_JERK = 1.5  # m/s^3
+MATCH = 0.3  # m/s, the set speed is the limit's
+ROLL_M = 150.  # before the braking for a curve or a junction
+WORTH = 3.  # m/s, slower than now
+GO_ON_S = 20.  # after the driver wanted more speed: no rolling before a curve or a junction
 FOLLOW = (1.3, 1.7)  # of the following distance
 LEAD_KEEP_S = 3.
 
 
 def pulse_accel(v_ego: float) -> float:
   return float(np.interp(v_ego, PULSE_V, PULSE_ACCEL))
+
+
+def tolerance(speed: float) -> float:
+  return min(OVER, max(0., 0.12 * speed - 2. * CV.KPH_TO_MS))
+
+
+def needed_decel(v_ego: float, speed: float, distance: float) -> float:
+  return max(0., v_ego ** 2 - speed ** 2) / (2. * max(distance, 5.))
+
+
+class LimitAhead(NamedTuple):
+  speed: float  # m/s, to drive at the limit
+  distance: float  # m to its sign, negative behind it
+  counts: bool  # the set speed is already the lower one
+
+
+class SlowAhead(NamedTuple):
+  speed: float  # m/s
+  distance: float  # m
+  brakes_at: float  # m before it
 
 
 class SlopeBias:
@@ -75,11 +110,16 @@ class Hypermiling:
     self.dt = dt
     self.active = False
     self.slope_bias = SlopeBias(dt)
+    self._go_on_s = 0.  # also while the gas pedal is pressed, which ends the rest
     self._reset()
 
   def _reset(self) -> None:
     self._pitch: float | None = None
-    self._climbing = self._rolls = self.following = self.slowing = False
+    self._climbing = self._rolls = self.following = False
+    self.slow_speed = 0.  # the car rolls towards this one before it counts, 0 = it doesn't
+    self._rolls_to = 0.  # the limit it has started to roll to
+    self._limit: tuple[float, float] | None = None  # the one that counts: speed and distance
+    self._brakes = False
     self._wait_s = 0.
     self._since_lead = LEAD_KEEP_S
 
@@ -87,8 +127,10 @@ class Hypermiling:
     """For the speed-up helper"""
     return pulse_accel(v_ego) if self.active else None
 
-  def start(self, sm, engaged: bool, gps_slope: float | None = None) -> None:
-    """Every planner cycle, before the others. gps_slope: climbing speed / speed, learned from in every gear"""
+  def start(self, sm, engaged: bool, gps_slope: float | None = None, go_on: bool = False) -> None:
+    """Every planner cycle, before the others. gps_slope: climbing speed / speed, learned from in every gear. go_on: the driver wants
+    more speed, also with the gas pedal"""
+    self._go_on_s = GO_ON_S if go_on else max(0., self._go_on_s - self.dt)
     if self.available and gps_slope is not None:
       self.slope_bias.update(sm['carControl'].orientationNED, sm['carState'].vEgo, gps_slope)
     self.active = self.available and engaged and sm['carState'].gearShifter == GearShifter.eco
@@ -103,26 +145,37 @@ class Hypermiling:
     return self.limit(set_speed) if v_cruise > HYPERMILING_MAX else set_speed
 
   def update(self, sm, v_ego: float, v_cruise: float, a_cruise: float, a_prev: float, follow_distance: float,
-             slow_to: tuple[float, float] | None = None) -> float:
-    """The acceleration for the set speed. v_cruise: without limit(). slow_to: the next lower speed limit and how far it is"""
-    self.slowing = False
+             limit: LimitAhead | None = None, slows: Iterable[SlowAhead] = ()) -> float:
+    """The acceleration for the set speed. v_cruise: without limit(). limit: the next lower speed limit, or the one the car slows
+    down to. slows: curves and junctions"""
+    slows = list(slows)
+    self.slow_speed = 0.
     if not self.active:
       return a_cruise
     self._update_following(sm['radarState'].leadOne, follow_distance)
+    self._update_limit(v_ego, v_cruise, limit)
     roll = self._update_slope(sm, v_ego)
     if roll is None:
+      self._brakes = False
       return a_cruise
 
     if HYPERMILING_MAX < v_ego <= v_cruise:  # not when it's too fast for the set speed or a limit as well
       return max(a_cruise, min(roll, OVER_DECEL))
 
+    if self._limit is not None:
+      a_cruise = max(a_cruise, self._down_to_limit(v_ego, *self._limit, roll, a_prev, slows))
+
     caps = []
     target = self.limit(v_cruise)
     if not self.following:
       caps.append(self._hill(v_ego, min(FLOOR, FLOOR_PART * target), roll))
-    self.slowing = slow_to is not None and self._rolls_to(v_ego, *slow_to, roll)
-    if self.slowing:
-      caps.append(min(max(roll, -EARLY_DECEL), 0.))
+    speeds = [s.speed for s in slows if self._rolls_before(v_ego, s)] if self._go_on_s <= 0. else []
+    if self._starts_to_roll(v_ego, limit, roll):
+      speeds.append(self._rolls_to)
+    if speeds:
+      self.slow_speed = min(speeds)
+      # not slower than that, also if it gets there early
+      caps.append(max(min(max(roll, -EARLY_DECEL), 0.), FLOOR_GAIN * (self.slow_speed - v_ego)))
     if not caps:
       return a_cruise
     return min(a_cruise, max(min(caps), a_prev - JERK * self.dt))  # comes gradually, never holds back firmer braking
@@ -159,10 +212,42 @@ class Hypermiling:
       a = pulse_accel(v_ego)
     return max(a, FLOOR_GAIN * (floor - v_ego))
 
+  def _update_limit(self, v_ego: float, v_cruise: float, limit: LimitAhead | None) -> None:
+    """Goes on behind the sign, when the map has already moved on"""
+    if self._limit is not None:
+      self._limit = (self._limit[0], self._limit[1] - v_ego * self.dt)
+    if limit is not None and limit.counts and (limit.distance > 0. or self._limit is not None):
+      self._limit = (limit.speed, limit.distance)
+    if self._limit is not None:
+      speed, distance = self._limit
+      if v_ego <= speed + REACHED or abs(v_cruise - speed) > MATCH or distance < -BEHIND_M:
+        self._limit = None
+    if self._limit is None:
+      self._brakes = False
+
+  def _down_to_limit(self, v_ego: float, speed: float, distance: float, roll: float, a_prev: float, slows: list[SlowAhead]) -> float:
+    """Rolls as long as that's enough, otherwise it brakes as firmly as needed"""
+    needed = needed_decel(v_ego, speed, distance + BEHIND_M)
+    if distance > 0.:
+      needed = max(needed, needed_decel(v_ego, speed + tolerance(speed), distance))
+    for slow in slows:  # a curve before the sign: the car is at its speed CURVE_S earlier
+      needed = max(needed, needed_decel(v_ego, slow.speed, slow.distance - CURVE_S * slow.speed))
+    self._brakes = needed > (-roll if self._brakes else max(EARLY_DECEL, -roll))
+    a = -max(needed, EARLY_DECEL) if self._brakes else min(roll, 0.)
+    return min(max(a, a_prev - LIMIT_JERK * self.dt), a_prev + LIMIT_JERK * self.dt)  # between rolling and braking
+
+  def _starts_to_roll(self, v_ego: float, limit: LimitAhead | None, roll: float) -> bool:
+    """Before the limit counts. Once started it goes on"""
+    if limit is None or limit.counts:
+      self._rolls_to = 0.
+    elif self._rolls_to != limit.speed:
+      end = limit.speed + tolerance(limit.speed)
+      decel = -roll + ROLL[1] * (v_ego ** 2 - end ** 2) / 2.  # less drag while it gets slower
+      start = (v_ego ** 2 - end ** 2) / (2. * min(max(decel, ROLL_DECEL[0]), ROLL_DECEL[1]))
+      starts = v_ego >= limit.speed + SLOW_MARGIN and limit.distance < min(start, brake_distance(v_ego, limit.speed, EARLY_DECEL) + EARLY_M)
+      self._rolls_to = limit.speed if starts else 0.
+    return self._rolls_to > 0.
+
   @staticmethod
-  def _rolls_to(v_ego: float, v_target: float, distance: float, roll: float) -> bool:
-    if v_ego < v_target + SLOW_MARGIN:
-      return False
-    decel = min(max(-roll, ROLL_DECEL[0]), ROLL_DECEL[1])
-    start = (v_ego ** 2 - v_target ** 2) / (2. * decel)
-    return distance < min(start, brake_distance(v_ego, v_target, EARLY_DECEL) + EARLY_M)
+  def _rolls_before(v_ego: float, slow: SlowAhead) -> bool:
+    return v_ego > slow.speed + WORTH and slow.brakes_at - 0.5 * v_ego < slow.distance < slow.brakes_at + ROLL_M

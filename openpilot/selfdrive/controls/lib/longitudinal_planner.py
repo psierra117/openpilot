@@ -102,7 +102,7 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
     # a speed lock has its own rules, and nothing comes back when it ends
     engaged = v_hold is None and sm['carControl'].enabled and v_cruise_initialized and not sm['controlsState'].forceDecel and self.sla.resume_confirms
     self.hypermiling.start(sm, v_hold is None and not reset_state and not sm['controlsState'].forceDecel,
-                           self.gps_slope(sm) if self.hypermiling.available else None)
+                           self.gps_slope(sm) if self.hypermiling.available else None, self.driver_goes_on or sm['carState'].gasPressed)
     pedal = reset_state or sm['carState'].gasPressed
     self.speed_up.update(sm, engaged, pedal, sm['carState'].brakePressed, v_ego, self.hypermiling.limit(v_set), self.hypermiling.active,
                          self.resolver.speed_limit_final if self.resolver.speed_limit_valid else 0.)
@@ -139,11 +139,12 @@ class LongitudinalPlanner(LongitudinalPlannerSP):
     self.a_cruise = get_cruise_accel(v_cruise_eco, self.v_desired_filter.x, self.a_cruise, prev_output_a_target, self.dt, a_cruise_min)
     if v_hold is not None:  # speeding up under a speed lock stays gentle
       self.a_cruise = min(self.a_cruise, self.speed_lock.a_max(prev_output_a_target))
-    slow_to = self.rolls_to() if self.hypermiling.active else None
-    follow_distance = get_T_FOLLOW(distance_index(sm)) * v_ego + STOP_DISTANCE if self.hypermiling.active else 0.
-    self.a_cruise = self.hypermiling.update(sm, v_ego, v_cruise, self.a_cruise, prev_output_a_target, follow_distance, slow_to)
-    if slow_to is not None and self.hypermiling.slowing:  # no getting faster downhill before a lower limit
-      v_cruise_eco = min(v_cruise_eco, slow_to[0])
+    follow_distance = get_T_FOLLOW(distance_index(sm)) * v_ego + STOP_DISTANCE
+    if self.hypermiling.active:
+      self.a_cruise = self.hypermiling.update(sm, v_ego, v_cruise, self.a_cruise, prev_output_a_target, follow_distance, self.rolls_to(),
+                                              self.rolls_before(sm, v_ego))
+      if self.hypermiling.slow_speed > 0.:  # no getting faster downhill before it has to slow down
+        v_cruise_eco = min(v_cruise_eco, self.hypermiling.slow_speed)
     self.a_cruise = self.eco_roll.update(sm, v_hold is None and not reset_state and not sm['controlsState'].forceDecel, v_ego,
                                          self.hypermiling.roll_set_speed(v_set, v_cruise), v_cruise_eco, self.a_cruise, prev_output_a_target)
     cruise_should_stop = should_stop(v_ego, self.a_cruise)
