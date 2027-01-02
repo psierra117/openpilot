@@ -5,6 +5,7 @@ Keeps the signs up to date while the car is off (© OpenStreetMap contributors, 
 For the country chosen for sunnypilot's maps, when there is no file yet, after another country was chosen or the maps were updated,
 and every 30 days. The old file stays until the new one is complete. OpenStreetMap gets the box around the country, never the position.
 """
+import json
 import time
 from pathlib import Path
 
@@ -16,7 +17,8 @@ from openpilot.common.swaglog import cloudlog
 from openpilot.sunnypilot.junctions import SIGNS_FILE
 from openpilot.sunnypilot.junctions.signs import QUERY, SignMap
 from openpilot.sunnypilot.secure_areas.build_areas import ask, tiles
-from openpilot.sunnypilot.secure_areas.update_areas import FIRST_RETRY_S, INTERVAL_S, MAX_AGE_S, MAX_RETRY_S, MIN_KEPT, VALID_TIME, contains, region_box
+from openpilot.sunnypilot.secure_areas.update_areas import (FIRST_RETRY_S, INTERVAL_S, MAX_AGE_S, MAX_RETRY_S, MIN_KEPT, VALID_TIME, asked_at, contains,
+                                                            region_box, region_name)
 
 NetworkType = log.DeviceState.NetworkType
 
@@ -34,6 +36,19 @@ def download(box, pause: float = PAUSE_S) -> SignMap:
   return SignMap.from_elements(elements, box)
 
 
+def state_file(path: Path) -> Path:
+  return path.with_name("state.json")
+
+
+def read_state(path: Path) -> dict:
+  """busy, failed and the region the file is for. path: of the signs"""
+  try:
+    state = json.loads(state_file(path).read_text())
+    return state if isinstance(state, dict) else {}
+  except (OSError, ValueError):
+    return {}
+
+
 class Updater:
   def __init__(self, params: Params, path: Path = SIGNS_FILE, download_signs=download, get_box=region_box):
     self._params, self._path, self._download, self._get_box = params, path, download_signs, get_box
@@ -46,7 +61,22 @@ class Updater:
       maps_updated = float(self._params.get("OsmDownloadedDate") or 0.)
     except ValueError:
       maps_updated = 0.
+    maps_updated = max(maps_updated, asked_at(self._path))  # or somebody wanted them again
     return self._params.get("OsmLocationName") or "", self._params.get("OsmStateName") or "", maps_updated
+
+  def _say(self, busy: bool = False, failed: bool = False, region: str | None = None) -> None:
+    """For the page of local connect"""
+    old = read_state(self._path)
+    state = {"busy": busy, "failed": failed, "region": old.get("region", "") if region is None else region}
+    if state == old:
+      return
+    try:
+      self._path.parent.mkdir(parents=True, exist_ok=True)
+      tmp = state_file(self._path).with_suffix(".tmp")
+      tmp.write_text(json.dumps(state))
+      tmp.replace(state_file(self._path))
+    except OSError:
+      cloudlog.exception("junction signs: state")
 
   def _installed(self) -> tuple[SignMap | None, float]:
     try:
@@ -67,12 +97,18 @@ class Updater:
       updated = self._update(wanted, now, metered)
       self._failed_for = None
       self._checked = (*wanted, metered, int(now // MAX_AGE_S), self._path.is_file())
+      if updated or not metered:  # the file is for this region
+        self._say(region=region_name(*wanted[:2]))
       return updated
     except Exception as e:
       self._failed_for, self._next_try = wanted, clock + self._retry_s
       cloudlog.error(f"junction signs: update failed, again in {self._retry_s / 60:.0f} min: {type(e).__name__}: {e}")
       self._retry_s = min(2 * self._retry_s, MAX_RETRY_S)
+      self._say(failed=True)
       return False
+    except BaseException:  # the car was turned on during a download
+      self._say()
+      raise
 
   def _update(self, wanted: tuple[str, str, float], now: float, metered: bool) -> bool:
     country, state, maps_updated = wanted
@@ -85,6 +121,7 @@ class Updater:
     if len(tiles(box, TILE)) > MAX_TILES:
       raise ValueError("the region is too large")
     cloudlog.info("junction signs: downloading")
+    self._say(busy=True)
     new = self._download(box)
     if old is not None and np.array_equal(old.box, new.box) and len(new.points) < MIN_KEPT * len(old.points):
       raise ValueError(f"only {len(new.points)} signs instead of {len(old.points)}, kept the old ones")

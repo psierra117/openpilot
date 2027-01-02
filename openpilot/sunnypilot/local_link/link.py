@@ -19,6 +19,7 @@ from openpilot.common.version import get_version
 from openpilot.sunnypilot.local_connect import PAIRING_PARAM
 from openpilot.sunnypilot.local_connect.client import Client, ServerError, WrongServer, directly_connected, parse_address
 from openpilot.sunnypilot.local_link import Refused, backup
+from openpilot.sunnypilot.local_link.maps import Maps
 from openpilot.sunnypilot.local_link.settings import Settings
 
 NetworkType = log.DeviceState.NetworkType
@@ -50,9 +51,10 @@ def free_bytes(path: str = "/data") -> int | None:
 
 
 class Link:
-  def __init__(self, params: Params, make_client=Client, routes_file: str = "/proc/net/route", make_tsr=find_tsr):
+  def __init__(self, params: Params, mem_params: Params, make_client=Client, routes_file: str = "/proc/net/route", make_tsr=find_tsr, maps: Maps | None = None):
     self._params, self._make_client, self._routes_file = params, make_client, routes_file
     self._settings = Settings(params)
+    self._maps = maps or Maps(params, mem_params)
     self._tsr = make_tsr(params)
     self._client: Client | None = None
     self._pairing: dict | None = None
@@ -79,7 +81,8 @@ class Link:
     self._settings.local.refresh(capabilities=clock >= self._next_capabilities)
     if clock >= self._next_capabilities:
       self._next_capabilities = clock + CAPABILITIES_S
-    parts: dict[str, Callable] = {"settings": self._settings.page, "backup": lambda: backup.make(self._params, self._settings)}
+    self._maps.ask_server(clock)
+    parts: dict[str, Callable] = {"settings": self._settings.page, "backup": lambda: backup.make(self._params, self._settings), "maps": lambda: self._maps.state(clock)}
     if self._tsr is not None:
       parts["tsr"] = self._tsr.state
     return {name: make() for name, make in parts.items()}
@@ -93,6 +96,8 @@ class Link:
       self._settings.set(order.get("key"), order.get("value"))
     elif what == "restore":
       return backup.restore(self._params, self._settings, order.get("values"), order.get("expected"))
+    elif what == "reload":
+      self._maps.reload(order.get("what"))
     elif what == "network" and self._tsr is not None and self._client is not None:
       self._tsr.install(self._client, order.get("network"), order.get("files"))
     else:
@@ -172,7 +177,7 @@ def describe(sm: messaging.SubMaster) -> dict:
 
 def main() -> None:
   params = Params()
-  link = Link(params)
+  link = Link(params, Params("/dev/shm/params"))
   sm = messaging.SubMaster(["deviceState", "peripheralState"])
   while True:
     sm.update(0)

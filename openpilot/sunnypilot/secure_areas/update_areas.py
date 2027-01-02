@@ -63,6 +63,18 @@ def region_name(country: str, state: str) -> str:
   return f"US {state}" if country == "US" and state and state.lower() != "all" else country
 
 
+def reload_file(path: Path) -> Path:
+  """Somebody wants them again when this was written later than the file itself (local_link)"""
+  return path.with_name("reload")
+
+
+def asked_at(path: Path) -> float:
+  try:
+    return reload_file(path).stat().st_mtime
+  except OSError:
+    return 0.
+
+
 def save(path: Path, points, starts, box, region: str = "") -> None:
   path.parent.mkdir(parents=True, exist_ok=True)
   tmp = path.with_suffix(".tmp")
@@ -118,10 +130,11 @@ class Updater:
     return self._params.get("OsmLocationName") or "", self._params.get("OsmStateName") or ""
 
   def _maps_updated(self) -> float:
+    """Or when somebody wanted them again"""
     try:
-      return float(self._params.get("OsmDownloadedDate") or 0.)
+      return max(float(self._params.get("OsmDownloadedDate") or 0.), asked_at(self._path))
     except ValueError:
-      return 0.
+      return asked_at(self._path)
 
   def step(self, now: float, clock: float, online: bool, metered: bool) -> bool:
     """clock: seconds that never jump. Returns whether there's a new file"""

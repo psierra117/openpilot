@@ -9,7 +9,7 @@ import pytest
 from openpilot.common.params import Params
 from openpilot.sunnypilot.secure_areas import build_areas, update_areas
 from openpilot.sunnypilot.secure_areas.areas import Areas
-from openpilot.sunnypilot.secure_areas.update_areas import DEFAULT_BOX, MAX_AGE_S, Updater, contains, region_box, with_margin
+from openpilot.sunnypilot.secure_areas.update_areas import DEFAULT_BOX, MAX_AGE_S, Updater, contains, region_box, reload_file, with_margin
 
 NOW = 1_800_000_000.
 OTHER = (40., -5., 45., 2.)
@@ -67,6 +67,17 @@ def test_downloads_once_for_the_country(world):
   assert world.step() and len(Areas.load(world.path).starts) == 20
   assert not world.step() and world.builds == [DEFAULT_BOX]
   assert list(world.path.parent.iterdir()) == [world.path]
+
+
+def test_again_when_somebody_wants_it(world):
+  world.choose("DE")
+  world.step()
+  for fails in (True, False):  # the second time it doesn't wait for the next try
+    world.fails = fails
+    reload_file(world.path).touch()
+    os.utime(reload_file(world.path), (world.now + 1., world.now + 1.))
+    assert world.step() is not fails and ("failed" in world.status) == fails
+  assert not world.step() and len(world.builds) == 3 and len(Areas.load(world.path).starts) == 20
 
 
 def test_again_when_something_changed(world):
