@@ -69,6 +69,13 @@ class Settings:
     """The choice with this value, which then has the right type"""
     return next((c for c in self.choices(self.items[key]) if same(c["value"], value)), None)
 
+  def fits(self, key: str, value) -> bool:
+    """For a backup: a number may also be between the steps, other menus can have set it"""
+    item = self.items[key]
+    if "min" in item and isinstance(value, int | float) and not isinstance(value, bool):
+      return item["min"] <= value <= item["max"]
+    return self.find(key, value) is not None
+
   def set(self, key, value) -> None:
     if not isinstance(key, str) or key not in self.items:
       raise Refused("unknown")
