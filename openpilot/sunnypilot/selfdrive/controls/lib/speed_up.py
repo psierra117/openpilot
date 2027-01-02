@@ -3,16 +3,18 @@
 The driving model doesn't know the set speed. After a higher speed limit or +/RESUME it mostly goes on at about the old speed,
 and the lowest acceleration wins. Here its mild holding back is lifted, up to a steady acceleration that depends on the driving
 personality. Not while it has a reason: a car ahead, a curve, a planned stop, real slowing down, or the turn signal. Then the
-model decides at once, and it goes on when the reason is gone. But not after a stop or a turn, or when the model has slowed the
-car down a lot, for example for a village: then it's over until the driver asks for more. The set speed, the brake pedal and
-turning cruise off end it too, a lower set speed only when the car is about there. After the gas pedal it goes on, or starts,
-if the car is still below the set speed.
+model decides at once, and it goes on when the reason is gone. Except for a car that's still far ahead: then it closes the gap and
+speeds up less and less, until the car is at the following distance and as fast as the one ahead (Lead). But not after a stop or
+a turn, or when the model has slowed the car down a lot, for example for a village: then it's over until the driver asks for more.
+The set speed, the brake pedal and turning cruise off end it too, a lower set speed only when the car is about there. After the
+gas pedal it goes on, or starts, if the car is still below the set speed.
 
 It doesn't speed up for nothing: shortly before the next lower limit, curve or junction it only holds the speed, see worth_it.py.
 
 It also starts when the car falls a little behind the set speed for no reason, and then holds that speed. Not when a car ahead, a
 curve or the model has slowed it down by more than SLOWED: the road may be a slower one now, so the driver has to ask. Except when
-it was only a car ahead and the speed limit is known to be at least the set speed: then it goes on when the road is clear.
+it was only a car ahead and the speed limit is known to be at least the set speed: then it goes on when the road is clear or the
+car ahead gets away.
 """
 from collections.abc import Iterable
 
@@ -41,6 +43,11 @@ BLOCKED_S = 5.  # a planned stop, a turn or walking speed
 SLOWED = 3.  # m/s, the model took off this much: it means it
 SLOWED_KEEP_S = 1.  # still the same slowing down after a break this short
 LEAD_KEEP_S = 3.  # since a car ahead was last seen
+CLOSE_GAIN, CLOSING = 0.05, 2.  # 1/s and m/s: how much faster than the car ahead, for the distance and at most. Faster needs braking
+CLOSE_S = 2.5  # until it has that speed
+EASE_JERK = 0.5  # m/s^3, when a car shows up ahead
+EASE_MIN = -1.  # m/s^2, firmer slowing down for it isn't eased: the model decides at once
+ROOM_ACCEL = 0.2  # m/s^2, worth starting for
 OTHER_S = 1.  # the model may see a car ahead a little earlier
 SCC_S = 0.3  # Smart Cruise Control is the source for this long: a curve. Shorter it flickers, and its speed counts anyway
 LATERAL_ACCEL = 2.0  # m/s^2, a tight curve or a roundabout, also when nothing slows the car for it
@@ -55,6 +62,22 @@ SMOOTH_S = 0.5
 STOP_V = 0.3  # m/s
 
 
+class Lead:
+  """How fast the car may speed up behind another one. For LEAD_KEEP_S it goes on without seeing it"""
+  def __init__(self, dt: float):
+    self.dt = dt
+    self._cars: list[tuple[float, float]] = []  # distance and speed
+
+  def update(self, radar, v_ego: float, follow_distance: float) -> float:
+    cars = [(car.dRel, car.vLead) for car in (radar.leadOne, radar.leadTwo) if car.present]
+    self._cars = cars or [(d + (v - v_ego) * self.dt, v) for d, v in self._cars]
+    return min((self._accel(d, v, v_ego, follow_distance) for d, v in self._cars), default=0.)
+
+  @staticmethod
+  def _accel(distance: float, v_lead: float, v_ego: float, follow_distance: float) -> float:
+    return (v_lead + min(CLOSE_GAIN * (distance - follow_distance), CLOSING) - v_ego) / CLOSE_S
+
+
 class SpeedUp:
   def __init__(self, dt: float = DT_MDL, params: Params | None = None):
     self.dt = dt
@@ -67,6 +90,8 @@ class SpeedUp:
     self._set_speed = 0.
     self._blocked_s = self._lifted_s = 0.
     self._since_lead = LEAD_KEEP_S
+    self._lead = Lead(dt)
+    self._room_s = 0.  # only a car ahead, and it's far away
     self._scc_s = 0.
     self._since_curve = CURVE_KEEP_S
     self._slowing = 0.
@@ -122,10 +147,11 @@ class SpeedUp:
       self._blocked_s = self._v_before = self._v_reason = 0.
       if set_speed - v_ego > START and not self.active:
         self._start()
-    elif not (self.active or self._over or self._lost or pedal or brake) and engaged and self._free_s > FELL_S and FELL < set_speed - v_ego < FELL_MAX:
+    elif not (self.active or self._over or self._lost or pedal or brake) and engaged and self._clear_s > FELL_S and FELL < set_speed - v_ego < FELL_MAX:
       self._start(holds=True)
-    elif self._lost and self._only_lead and not (self.active or self._over or pedal or brake) and engaged and self._free_s > FELL_S and limit > set_speed - 0.1:
+    elif self._lost and self._only_lead and not (self.active or self._over or pedal or brake) and engaged and self._clear_s > FELL_S and limit > set_speed - 0.1:
       self._lost = False
+      self._v_reason = 0.
       self._start()
     if not engaged:
       self._over = self._lost = False
@@ -138,14 +164,16 @@ class SpeedUp:
 
   def lift(self, sm, a_model: float, a_cruise: float, a_prev: float, curve_offset: float, source,
            a_roll: float | None = None, junction: bool = False, slows_ahead: Iterable[Slow] = (),
-           raise_accel: float | None = None) -> float:
+           raise_accel: float | None = None, follow_distance: float = 0.) -> float:
     """The model's acceleration, or a higher one towards the set speed. a_roll: the car may roll freely, with this one.
     junction: the car slows down for one, that counts like the model slowing it down. slows_ahead: where it has to, later.
-    raise_accel: instead of the personality's"""
+    raise_accel: instead of the personality's. follow_distance: m, 0 = it waits for every car ahead"""
     self._scc_s = self._scc_s + self.dt if source in SCC_SOURCES else 0.
     tight = sm['carState'].vEgo ** 2 * abs(sm['controlsState'].curvature) > LATERAL_ACCEL
     self._since_curve = 0. if self._scc_s >= SCC_S or tight else self._since_curve + self.dt
-    waiting = self._since_lead < LEAD_KEEP_S or self._since_curve < CURVE_KEEP_S or curve_offset != 0.
+    curve = self._since_curve < CURVE_KEEP_S or curve_offset != 0.
+    lead = self._since_lead < LEAD_KEEP_S
+    waiting = lead or curve
     slows = self._model_objects(sm, a_model) or junction
     ends = self._stops(sm) or self._other_reason(sm)
     self._blocked_s = self._blocked_s + self.dt if ends and not waiting else 0.
@@ -153,7 +181,11 @@ class SpeedUp:
     self._free_s = 0. if slows or ends or waiting else self._free_s + self.dt
     self._update_reason(slows, ends, junction)
     self._update_lost(sm['carState'].vEgo)
-    if slows or ends or waiting:
+    a_lead = self._lead.update(sm['radarState'], sm['carState'].vEgo, follow_distance) if lead and follow_distance > 0. else 0.
+    eases = lead and EASE_MIN < a_lead <= 0. and follow_distance > 0. and self.active and not self._over  # only from speeding up
+    blocked = slows or ends or curve or (lead and a_lead <= 0. and not eases)
+    self._room_s = self._room_s + self.dt if lead and not blocked and a_lead > ROOM_ACCEL else 0.
+    if blocked:
       return a_model
     personality = personality_index(sm['selfdriveState'].personality)
     if self.active and not self._over:
@@ -161,6 +193,8 @@ class SpeedUp:
       worth = worth_accel(sm['carState'].vEgo, self._set_speed, slows_ahead, personality, raise_accel)
       if worth is not None:
         a = min(a, worth)
+      if lead:
+        a = min(a, max(a_lead, a_prev - EASE_JERK * self.dt))
     elif a_roll is not None and self._free_s > FELL_S:
       a = min(a_roll, a_cruise)
     else:
@@ -169,6 +203,10 @@ class SpeedUp:
       return a_model
     self._lifted_s += self.dt
     return float(min(a, max(a_model, a_prev + JERK[personality] * self.dt)))  # comes gradually, goes at once
+
+  @property
+  def _clear_s(self) -> float:
+    return max(self._free_s, self._room_s)
 
   @property
   def _only_lead(self) -> bool:
