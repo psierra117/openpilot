@@ -5,6 +5,8 @@ import re
 import pytest
 
 from openpilot.common.params import ParamKeyFlag, Params
+from openpilot.sunnypilot.drive_statistics.link import Statistics
+from openpilot.sunnypilot.drive_statistics.recordings import Recordings
 from openpilot.sunnypilot.junctions import PARAM as SIGNS_PARAM
 from openpilot.sunnypilot.local_connect.client import ServerError, WrongServer
 from openpilot.sunnypilot.local_link import KEPT_BACK, PARAM, Refused, backup, link
@@ -219,12 +221,12 @@ def test_areas_and_signs(params, maps, tmp_path):
 
 class Server:
   """Stands in for the client, and asks it with the real process"""
-  def __init__(self, params, maps, routes):
+  def __init__(self, params, maps, statistics, routes):
     self.got: list[dict] = []
     self.answer: dict = {}
     self.error: Exception | None = None
     self.closed, self.routes = 0, routes
-    self.process = link.Link(params, params, lambda pairing: self, str(routes), lambda p: None, maps)
+    self.process = link.Link(params, params, lambda pairing: self, str(routes), lambda p: None, maps, statistics)
 
   def step(self, online=True):
     return self.process.step(online, {"free": 1}, 0.)
@@ -245,7 +247,7 @@ def server(params, maps, tmp_path):
   routes = tmp_path / "routes"
   routes.write_text(HOME)
   params.put("LocalConnectPairing", PAIRING, block=True)
-  return Server(params, maps, routes)
+  return Server(params, maps, Statistics(Recordings(tmp_path / "statistics"), str(tmp_path / "realdata")), routes)
 
 
 def order(server, **what):
@@ -257,7 +259,7 @@ def order(server, **what):
 
 def test_sends_only_what_changed(params, server):
   assert server.step() == link.POLL_S
-  assert server.got[0].keys() == {"about", "answers", "settings", "backup", "maps"} and not server.got[0]["about"]["tsr"]
+  assert server.got[0].keys() == {"about", "answers", "settings", "backup", "maps", "stats"} and not server.got[0]["about"]["tsr"]
   server.step()
   assert server.got[1].keys() == {"about", "answers"}
   params.put_bool(TOGGLE, True, block=True)

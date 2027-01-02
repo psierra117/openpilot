@@ -7,8 +7,10 @@ from opendbc.car.structs import car
 from openpilot.cereal import messaging
 from openpilot.common.params import Params
 from openpilot.sunnypilot.drive_statistics import OFF, ON, OVERRIDE, statisticsd
+from openpilot.sunnypilot.drive_statistics.link import Statistics
 from openpilot.sunnypilot.drive_statistics.minute import read_minute
 from openpilot.sunnypilot.drive_statistics.recordings import Recordings, add_up, drives, is_line, summarize
+from openpilot.sunnypilot.local_link import Refused
 from openpilot.system.manager.process_config import managed_processes
 
 A, B = "00000001--0123456789", "00000002--0123456789"
@@ -184,6 +186,21 @@ def test_is_line():
              {"meters": [1, 2]}, {"overrides": {}}, {"gps": "x"}, {"timed": 1})
   for bad in (None, {}, *(good | c for c in changed)):
     assert not is_line(bad)
+
+
+def test_lines_from_the_server(root, recordings):
+  write_log(minute(root, B, 0))  # not evaluated yet
+  recordings.add([line_of(A, minutes=2)])
+  statistics = Statistics(recordings, str(root))
+  state = statistics.state(0.)
+  assert state["known"] == {A: 2, B: None} and state["waiting"] == 1 and state["totals"]["drives"] == 1
+  statistics.add([line_of(A, minutes=1), line_of(B, minutes=5)])
+  assert statistics.state(1.)["known"] == {A: 2, B: None}
+  statistics.add([line_of(A, minutes=4), line_of("00000000--0123456789")])
+  assert statistics.state(2.)["known"] == {A: 4, "00000000--0123456789": 1, B: None}
+  for bad in (None, [{}], [line_of(A), 3]):
+    with pytest.raises(Refused):
+      statistics.add(bad)
 
 
 def test_process():
