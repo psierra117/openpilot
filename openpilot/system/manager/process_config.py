@@ -196,6 +196,7 @@ procs = [
   PythonProcess("updated", "openpilot.system.updated.updated", only_offroad, enabled=not PC),
   PythonProcess("uploader", "openpilot.system.loggerd.uploader", uploader_ready),
   PythonProcess("statsd", "openpilot.sunnypilot.system.statsd", always_run),
+  PythonProcess("statisticsd", "openpilot.sunnypilot.drive_statistics.statisticsd", only_offroad, enabled=not PC),
   PythonProcess("local_uploader", "openpilot.sunnypilot.local_connect.local_uploader", and_(only_offroad, local_connect_chosen)),
   PythonProcess("local_link", "openpilot.sunnypilot.local_link.link", and_(only_offroad, local_link), enabled=not PC),
 
