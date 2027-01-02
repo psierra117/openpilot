@@ -82,7 +82,7 @@ How it works:
 **Local Link (Experimental)**, under Developer: the page of your local connect server can then also show this device and change its settings, back them up and reload its maps, and install new networks for Traffic Sign Recognition. Off by default, and it can only be turned on here on the device.
 It works while the car is off and the device is in your home Wi-Fi. The device asks the server every few seconds, nothing listens on the device. Every change is checked here again, and nothing is kept for later. SSH, ADB, pairing, GitHub keys, the connect service and the test modes can't be changed or backed up there. Everybody who can log in to the page can change the other settings.
 
-**Drive statistics:** while the car is off, the device writes one short line for each recording to `/data/drive_statistics`: when, how long, how far, the time engaged, overrides and warnings, but no positions and no roads. It stays after the videos are deleted, 1000 drives take about 1 MB. It is never sent to comma or sunnylink.
+**Drive statistics:** while the car is off, the device writes one short line for each recording to `/data/drive_statistics`: when, how long, how far, the time engaged, overrides and warnings, but no positions and no roads. It stays after the videos are deleted, 1000 drives take about 1 MB. It is never sent to comma or sunnylink. With Local Link the server gets it and adds the drives from before.
 
 local connect and off don't stop every request to comma: the pairing status, notifications and GPS assistance data are still fetched, and so are maps and routes if navigation is on. sunnylink has its own settings.
 

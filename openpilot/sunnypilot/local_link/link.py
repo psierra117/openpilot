@@ -16,6 +16,7 @@ from openpilot.cereal import log, messaging
 from openpilot.common.params import Params
 from openpilot.common.swaglog import cloudlog
 from openpilot.common.version import get_version
+from openpilot.sunnypilot.drive_statistics.link import Statistics
 from openpilot.sunnypilot.local_connect import PAIRING_PARAM
 from openpilot.sunnypilot.local_connect.client import Client, ServerError, WrongServer, directly_connected, parse_address
 from openpilot.sunnypilot.local_link import Refused, backup
@@ -51,10 +52,12 @@ def free_bytes(path: str = "/data") -> int | None:
 
 
 class Link:
-  def __init__(self, params: Params, mem_params: Params, make_client=Client, routes_file: str = "/proc/net/route", make_tsr=find_tsr, maps: Maps | None = None):
+  def __init__(self, params: Params, mem_params: Params, make_client=Client, routes_file: str = "/proc/net/route", make_tsr=find_tsr, maps: Maps | None = None,
+               statistics: Statistics | None = None):
     self._params, self._make_client, self._routes_file = params, make_client, routes_file
     self._settings = Settings(params)
     self._maps = maps or Maps(params, mem_params)
+    self._statistics = statistics or Statistics()
     self._tsr = make_tsr(params)
     self._client: Client | None = None
     self._pairing: dict | None = None
@@ -62,7 +65,7 @@ class Link:
     self._answers: list[dict] = []
     self._next_capabilities = 0.
     self._about = {"version": get_version(), "branch": params.get("GitBranch") or "", "commit": (params.get("GitCommit") or "")[:9],
-                   "tsr": self._tsr is not None}
+                   "tsr": self._tsr is not None, "stats": True}
 
   def close(self) -> None:
     if self._client is not None:
@@ -82,7 +85,9 @@ class Link:
     if clock >= self._next_capabilities:
       self._next_capabilities = clock + CAPABILITIES_S
     self._maps.ask_server(clock)
-    parts: dict[str, Callable] = {"settings": self._settings.page, "backup": lambda: backup.make(self._params, self._settings), "maps": lambda: self._maps.state(clock)}
+    parts: dict[str, Callable] = {"settings": self._settings.page,
+                                  "backup": lambda: backup.make(self._params, self._settings), "maps": lambda: self._maps.state(clock),
+                                  "stats": lambda: self._statistics.state(clock)}
     if self._tsr is not None:
       parts["tsr"] = self._tsr.state
     return {name: make() for name, make in parts.items()}
@@ -98,6 +103,8 @@ class Link:
       return backup.restore(self._params, self._settings, order.get("values"), order.get("expected"))
     elif what == "reload":
       self._maps.reload(order.get("what"))
+    elif what == "stats":
+      self._statistics.add(order.get("lines"))
     elif what == "network" and self._tsr is not None and self._client is not None:
       self._tsr.install(self._client, order.get("network"), order.get("files"))
     else:
