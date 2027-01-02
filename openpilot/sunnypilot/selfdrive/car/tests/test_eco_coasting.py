@@ -263,3 +263,16 @@ def test_the_messages_while_cruise_is_paused():
                  parser.vl["ACC_02"]["ACC_Status_Anzeige"]))
   assert seen[190][0] == 3 and set(seen[220:300]) == {(2, 3.01, 0, 2)}
   assert {s[:2] for s in seen[302:]} == {(3, -0.25)} and seen[310][3] == 3
+
+
+def test_rolls_down_to_a_lower_set_speed():
+  """100 to 70 km/h: the clutch may stay open although the car is much too fast, but not downhill where it wouldn't get slower"""
+  def run(percent):
+    coasting, result = EcoCoasting(NS(flags=int(PAUSE | VolkswagenFlagsSP.HYPERMILING)), DT), []
+    for i in range(500):
+      kph = 100. if i < 200 else 90.
+      CC = NS(orientationNED=slope(percent), hudControl=NS(setSpeed=(100. if i < 200 else 70.) / 3.6, leadVisible=False))
+      CS = NS(rolls_freely=False, coasting_allowed=True, out=NS(gearShifter=Gear.eco, vEgo=kph / 3.6, brakePressed=False))
+      result.append(coasting.update(CS, CC, True, roll_accel(kph / 3.6, slope(percent)[1])) and coasting.paused)
+    return result
+  assert all(run(0.)[150:]) and not any(run(-4.)[250:])

@@ -10,12 +10,13 @@ from opendbc.car import structs
 from openpilot.common.constants import CV
 from openpilot.selfdrive.car.cruise import V_CRUISE_MAX
 from openpilot.selfdrive.controls.lib.curve_speed import CurveSpeed
-from openpilot.sunnypilot.junctions.slow_down import DECEL, JunctionPlanner
+from openpilot.sunnypilot.junctions.slow_down import DECEL, MAX_START_M, REACTION_S, JunctionPlanner
 from openpilot.sunnypilot.selfdrive.car.mqb import gateway_missing
 from openpilot.sunnypilot.selfdrive.controls.lib.curve_brake import CurveBrake
 from openpilot.sunnypilot.selfdrive.controls.lib.e2e_alerts_helper import E2EAlertsHelper
 from openpilot.sunnypilot.selfdrive.controls.lib.firm_brake import FirmBrake
-from openpilot.sunnypilot.selfdrive.controls.lib.hypermiling import Hypermiling
+from openpilot.sunnypilot.selfdrive.controls.lib.hypermiling import Hypermiling, LimitAhead, SlowAhead
+from openpilot.sunnypilot.selfdrive.controls.lib.smart_cruise_control.map_controller import TARGET_OFFSET
 from openpilot.sunnypilot.selfdrive.controls.lib.smart_cruise_control.smart_cruise_control import SmartCruiseControl
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.early_limit import EarlyLimit
 from openpilot.sunnypilot.selfdrive.controls.lib.speed_limit.limit_pace import LimitPace
@@ -151,14 +152,31 @@ class LongitudinalPlannerSP:
       return None
     return -gps.vNED[2] / gps.speed
 
-  def rolls_to(self) -> tuple[float, float] | None:
-    """For "Hypermiling in E": the speed for the next lower limit and how far it is, if it's going to count without a question"""
-    limit, distance = self.resolver.ahead.coming
-    if limit <= 0. or self.resolver.ahead.is_higher(limit) or not self.sla.is_enabled:
+  def rolls_to(self) -> LimitAhead | None:
+    """For "Hypermiling in E": the map's lower limit that the car slows down to, or the next one if it's going to count without a question"""
+    ahead = self.resolver.ahead
+    if ahead.lower_limit > 0.:
+      if not self.sla.is_active or self.resolver.speed_limit != ahead.limit:  # the camera's can be the lower one
+        return None
+      return LimitAhead(self.resolver.get_target_speed(ahead.limit), ahead.remaining, True)
+    limit, distance = ahead.coming
+    if limit <= 0. or ahead.is_higher(limit) or not self.sla.is_enabled:
       return None
     if self.early_limit.accepted <= 0. and (not self.sla.is_active or self.resolver.coming_asks):
       return None
-    return self.resolver.get_target_speed(limit), distance
+    return LimitAhead(self.resolver.get_target_speed(limit), distance, False)
+
+  def rolls_before(self, sm: messaging.SubMaster, v_ego: float) -> list[SlowAhead]:
+    """For "Hypermiling in E": the curves and junctions ahead and where the braking for them starts"""
+    decel = DECEL[personality_index(sm['selfdriveState'].personality)]
+    slows = [SlowAhead(t.speed, t.distance, min((v_ego ** 2 - t.speed ** 2) / (2. * decel) + REACTION_S * v_ego, MAX_START_M))
+             for t in self.junctions.ahead]
+    if self.scc.map.enabled and sm[self.scc.map.gps_location_service].hasFix:
+      slows += [SlowAhead(speed, distance, (v_ego ** 2 - speed ** 2) / (2. * CURVE_DECEL) + speed * TARGET_OFFSET)
+                for speed, distance in self.scc.map.ahead]
+    if self.scc.vision.is_active:  # it's here already: no rolling instead of braking
+      slows.append(SlowAhead(self.scc.vision.output_v_target, 0., float('-inf')))
+    return slows
 
   def _update_pace(self, CS, a_target: float, long_enabled: bool, long_override: bool) -> None:
     target, distance = 0., 0.
